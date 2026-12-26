@@ -252,19 +252,23 @@ export function DashboardClient() {
             </div>
           </div>
           <div className="mt-3 font-mono text-3xl font-bold tabular-nums text-emerald-400">
-            {(kpis?.winRate ?? 0).toFixed(1)}%
+            {resolved > 0 ? `${(kpis?.winRate ?? 0).toFixed(1)}%` : "—"}
           </div>
           <div className="mt-2.5 h-1.5 w-full overflow-hidden rounded-full bg-zinc-800">
             <div
               className="h-full rounded-full bg-gradient-to-r from-emerald-400 to-amber-400 transition-all"
-              style={{ width: `${Math.min(100, kpis?.winRate ?? 0)}%` }}
+              style={{ width: `${resolved > 0 ? Math.min(100, kpis?.winRate ?? 0) : 0}%` }}
             />
           </div>
           <div className="mt-2 flex items-center justify-between text-[11px] text-zinc-400">
             <span>
-              {kpis?.won ?? 0} de {resolved} cerradas
+              {resolved > 0
+                ? `${kpis?.won ?? 0} de ${resolved} cerradas`
+                : "Esperando 1er cierre"}
             </span>
-            <span className="font-mono">PF {kpis?.profitFactor ?? 0}</span>
+            <span className="font-mono">
+              {resolved > 0 ? `PF ${kpis?.profitFactor ?? 0}` : "SMC v2"}
+            </span>
           </div>
         </div>
 
@@ -351,6 +355,7 @@ export function DashboardClient() {
             ] as const
           ).map((m) => {
             const stat = kpis.byMarket[m.key];
+            const mResolved = (stat?.won ?? 0) + (stat?.lost ?? 0);
             return (
               <div
                 key={m.key}
@@ -370,7 +375,7 @@ export function DashboardClient() {
                 <div className="text-right">
                   <div className="text-[11px] text-zinc-400">Aciertos</div>
                   <div className="font-mono text-xl font-bold tabular-nums text-white">
-                    {(stat?.winRate ?? 0).toFixed(1)}%
+                    {mResolved > 0 ? `${(stat?.winRate ?? 0).toFixed(1)}%` : "—"}
                   </div>
                 </div>
               </div>

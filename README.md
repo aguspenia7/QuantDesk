@@ -21,6 +21,23 @@ Aplicación web full-stack de análisis financiero en tiempo real diseñada con 
 
 ---
 
+## Vista Previa (Capturas Reales)
+
+### Terminal de Gráficos en Vivo (Tema Grafito · Volume Profile · SMC · Señal TP/SL)
+![Terminal de Gráficos en Vivo — QuantDesk](docs/screenshots/markets-terminal.png)
+
+### Panel Principal y Rendimiento · Radar de Señales SMC (`≥ 82/100`) & Bybit 1-Clic
+| Panel Principal (Crypto · USA · CEDEARs) | Radar de Señales SMC (BOS / CHoCH) & Bybit |
+| :---: | :---: |
+| ![Panel Principal — QuantDesk](docs/screenshots/dashboard-overview.jpg) | ![Radar de Señales — QuantDesk](docs/screenshots/signals-radar.png) |
+
+### Tracker de Mega-Ballenas (`≥ USD 10M`) · Portafolios Institucionales SEC 13F
+| Señales de Mega-Ballenas (SEC 13F) | Composición de Portafolios (Top 30 + CEDEARs) |
+| :---: | :---: |
+| ![Tracker de Ballenas — QuantDesk](docs/screenshots/whales-feed.png) | ![Portafolios de Ballenas — QuantDesk](docs/screenshots/whales-portfolios.png) |
+
+---
+
 ## Funcionalidades Principales
 
 ### 1. Mercados en Vivo (100% fuentes gratuitas)
