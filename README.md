@@ -1,12 +1,23 @@
 # QuantDesk — Terminal Financiera Full-Stack & Motor Cuantitativo
 
+[![Demo en Vivo](https://img.shields.io/badge/🚀_Demo_en_Vivo-quant--desk--ten.vercel.app-F59E0B?style=for-the-badge)](https://quant-desk-ten.vercel.app)
+
 ![Next.js](https://img.shields.io/badge/Next.js-15-black?style=flat-square&logo=next.js)
 ![TypeScript](https://img.shields.io/badge/TypeScript-5-3178C6?style=flat-square&logo=typescript&logoColor=white)
 ![Tailwind CSS](https://img.shields.io/badge/Tailwind_CSS-4-06B6D4?style=flat-square&logo=tailwindcss&logoColor=white)
-![Prisma](https://img.shields.io/badge/Prisma-SQLite_WAL-2D3748?style=flat-square&logo=prisma)
+![Prisma](https://img.shields.io/badge/Prisma-SQLite_%2F_PostgreSQL-2D3748?style=flat-square&logo=prisma)
 ![Vitest](https://img.shields.io/badge/Tests-Vitest-6E9F18?style=flat-square&logo=vitest&logoColor=white)
 
 Aplicación web full-stack de análisis financiero en tiempo real diseñada con estética dark mode moderna (**Carbón Obsidiana + Dorado Champán**). Monitorea **Criptomonedas, Acciones de EE. UU. y CEDEARs (Argentina)** usando fuentes 100% gratuitas, calcula indicadores técnicos propios, emite señales por confluencia, rastrea movimientos institucionales de grandes ballenas (≥ USD 500K), envía notificaciones a PC/Telegram y permite ejecutar órdenes selectivas en **Bybit Futuros (API V5)**.
+
+---
+
+## Dos formas de probar QuantDesk
+
+| Opción | Acceso | Qué incluye |
+| :--- | :--- | :--- |
+| **🌐 Probar Online (Sin instalar nada)** | **[Abrir Demo en Vivo →](https://quant-desk-ten.vercel.app)** | Precios en vivo (Crypto, USA, CEDEARs + Dólar CCL), gráficos TradingView + Volume Profile + indicadores, Radar de señales, Tracker de Ballenas (SEC 13F + Futuros) y **Simulador Demo de órdenes Bybit**. Corre en `DEMO_MODE=true` (solo lectura en Ajustes, sin claves privadas). |
+| **💻 Descargar y Usar en Modo Real (Local)** | **[Ver guía de instalación](#-instalación-y-uso-local-modo-real)** | Cloná o descargá el repositorio para inspeccionar todo el código fuente y correrlo en tu PC con SQLite local, worker automático en segundo plano, alertas reales por Telegram/PC y conexión real a tu cuenta de **Bybit (Mainnet o Testnet)**. |
 
 ---
 
@@ -99,19 +110,21 @@ flowchart LR
 
 ---
 
-## Instalación y Uso Local
+## 💻 Instalación y Uso Local (Modo Real)
+
+Si querés explorar el código o usar la terminal en tu propia computadora con **tu cuenta de Bybit (Mainnet/Testnet), alertas reales a tu Telegram y seguimiento automático en segundo plano**:
 
 ### Requisitos
 - Node.js 20+ (probado en Node 22 y 26)
 
 ### Pasos
 ```bash
-# 1. Clonar el repositorio e instalar dependencias
+# 1. Clonar el repositorio (o descargarlo como ZIP desde el botón verde "<> Code")
 git clone https://github.com/aguspenia7/QuantDesk.git
 cd QuantDesk
 npm install
 
-# 2. Configurar variables de entorno
+# 2. Configurar variables de entorno (DEMO_MODE="false" para habilitar modo real local)
 cp .env.example .env
 
 # 3. Inicializar SQLite y cargar los 30 activos iniciales (Crypto, USA y CEDEARs)
@@ -124,7 +137,7 @@ npm run dev
 
 > **Tip en Windows PowerShell:** si PowerShell bloquea `npm.ps1`, ejecutá `npm.cmd run dev` o `npx.cmd prisma db push`.
 
-Abrir en el navegador: [http://localhost:3000](http://localhost:3000)
+Abrir en el navegador: [http://localhost:3000](http://localhost:3000) — luego entrá a `/settings` para vincular opcionalmente tu bot de Telegram o tus API Keys de Bybit (se guardan únicamente en tu base SQLite local `prisma/dev.db`, ignorada por Git).
 
 ---
 
