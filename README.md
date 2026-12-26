@@ -36,6 +36,9 @@ Aplicación web full-stack de análisis financiero en tiempo real diseñada con 
 | :---: | :---: |
 | ![Tracker de Ballenas — QuantDesk](docs/screenshots/whales-feed.png) | ![Portafolios de Ballenas — QuantDesk](docs/screenshots/whales-portfolios.png) |
 
+### Mis Operaciones & Cuenta Bybit en Vivo (Saldo · Margen · PyG desde Entrada · Cierre 1-Clic)
+![Mis Operaciones y Cuenta Bybit — QuantDesk](docs/screenshots/my-trades.png)
+
 ---
 
 ## Funcionalidades Principales
@@ -60,9 +63,10 @@ Aplicación web full-stack de análisis financiero en tiempo real diseñada con 
 - **Exclusividad direccional** por `(activo, temporalidad)` para impedir señales opuestas simultáneas.
 - **Worker automático en segundo plano** (`src/instrumentation.ts`): escanea mercados periódicamente y monitorea todas las señales `ACTIVE` contra su `TP` y `SL` para calcular automáticamente el **Win Rate global**, **Profit Factor** y desempeño por mercado.
 
-### 4. Ejecución Selectiva 1-Clic en Bybit (API V5)
+### 4. Ejecución Selectiva 1-Clic & Seguimiento en Vivo en Bybit (API V5)
 - Integración firmada con **HMAC-SHA256** (`src/lib/bybit/client.ts`) compatible con **Mainnet** y **Testnet (Demo)**.
 - El usuario elige manualmente **solo la alerta que desea seguir**, selecciona entre presets rápidos de margen y apalancamiento (ej. `x25 · $0.30 USD`, `x10 · $1.00 USD`, etc. o personalizado), visualiza ganancia/riesgo estimado y validación contra mínimos del contrato, y abre la orden Market con **TP y SL adjuntos**.
+- **Apartado «Mis Operaciones» (`/trades`):** muestra en vivo saldo USDT disponible para operar, margen bloqueado en posiciones abiertas, **PyG no realizada en conjunto e individual calculada estrictamente desde tu precio real de entrada**, barra de progreso `SL → TP`, historial de alertas seguidas, cierres realizados y botón de cierre a mercado en 1 clic.
 
 ### 5. Tracker de Mega-Ballenas Institucionales (≥ USD 10.000.000)
 - **Fondos Institucionales (SEC EDGAR Form 13F-HR XML):** compara trimestres oficiales de **Cathie Wood (ARK Invest)**, **Warren Buffett (Berkshire Hathaway)**, **Michael Burry (Scion)**, **Bill Ackman (Pershing Square)**, **Stanley Druckenmiller (Duquesne)** y **Peter Thiel (Thiel Macro)** para detectar incorporaciones, salidas totales, aumentos/reducciones y **opciones CALL / PUT** de al menos **USD 10M**.

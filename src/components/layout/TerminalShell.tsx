@@ -20,6 +20,7 @@ import {
   Sparkles,
   TrendingDown,
   TrendingUp,
+  Wallet,
   X,
   XCircle,
 } from "lucide-react";
@@ -32,6 +33,7 @@ const NAV_ITEMS = [
   { href: "/", label: "Resumen", icon: LayoutDashboard, badge: null },
   { href: "/markets", label: "Gráficos", icon: BarChart3, badge: "LIVE" },
   { href: "/signals", label: "Señales", icon: Bell, badge: null },
+  { href: "/trades", label: "Mis Operaciones", icon: Wallet, badge: "BYBIT" },
   { href: "/whales", label: "Ballenas", icon: Landmark, badge: "13F" },
   { href: "/settings", label: "Ajustes", icon: Settings, badge: null },
 ] as const;

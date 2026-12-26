@@ -459,18 +459,29 @@ export function BybitFollowModal({ signal, onClose, onExecuted }: BybitFollowMod
 
           {result && (
             <div
-              className={`flex items-center gap-2 rounded-xl border px-3.5 py-3 text-xs ${
+              className={`flex flex-wrap items-center justify-between gap-2 rounded-xl border px-3.5 py-3 text-xs ${
                 result.ok
                   ? "border-emerald-500/35 bg-emerald-500/10 text-emerald-200"
                   : "border-rose-500/35 bg-rose-500/10 text-rose-200"
               }`}
             >
-              {result.ok ? (
-                <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-400" />
-              ) : (
-                <AlertTriangle className="h-4 w-4 shrink-0 text-rose-400" />
+              <span className="flex items-center gap-2">
+                {result.ok ? (
+                  <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-400" />
+                ) : (
+                  <AlertTriangle className="h-4 w-4 shrink-0 text-rose-400" />
+                )}
+                <span>{result.message}</span>
+              </span>
+              {result.ok && (
+                <Link
+                  href="/trades"
+                  onClick={onClose}
+                  className="rounded-full bg-amber-400 px-3 py-1 font-bold text-zinc-950 hover:bg-amber-300"
+                >
+                  Ver en Mis Operaciones →
+                </Link>
               )}
-              <span>{result.message}</span>
             </div>
           )}
         </div>

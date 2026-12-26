@@ -19,20 +19,41 @@ export interface BybitInstrumentInfo {
 export interface BybitBalanceInfo {
   accountType: string;
   totalEquity: number;
+  walletBalance: number;
   availableBalance: number;
+  marginInUse: number;
   unrealizedPnl: number;
 }
 
 export interface BybitPositionInfo {
   symbol: string;
-  side: string;
+  side: "Buy" | "Sell" | string;
   size: number;
   avgPrice: number;
   markPrice: number;
-  leverage: string;
+  positionValue: number;
+  positionIM: number;
+  leverage: number;
   unrealisedPnl: number;
-  takeProfit: string;
-  stopLoss: string;
+  roiPercent: number;
+  takeProfit: number | null;
+  stopLoss: number | null;
+  liqPrice: number | null;
+  createdTime: number | null;
+  updatedTime: number | null;
+}
+
+export interface BybitClosedPnlInfo {
+  id: string;
+  symbol: string;
+  side: string;
+  qty: number;
+  avgEntryPrice: number;
+  avgExitPrice: number;
+  closedPnl: number;
+  leverage: number;
+  createdTime: number;
+  updatedTime: number;
 }
 
 function getBaseUrl(testnet: boolean): string {
@@ -118,7 +139,11 @@ export function getStepDecimals(stepStr: string): number {
   return parts[1] ? parts[1].length : 0;
 }
 
-export function roundToStep(value: number, stepStr: string, mode: "floor" | "nearest" = "nearest"): string {
+export function roundToStep(
+  value: number,
+  stepStr: string,
+  mode: "floor" | "nearest" = "nearest",
+): string {
   const step = Number(stepStr);
   if (!Number.isFinite(step) || step <= 0) return value.toFixed(4);
   const decimals = getStepDecimals(stepStr);
@@ -147,7 +172,6 @@ export async function getBybitInstrumentInfo(
   ]);
 
   if (!instRes.ok || !tickerRes.ok) {
-    // Cloud geo-block fallback (e.g. US serverless regions for Demo Simulator)
     try {
       const fallbackRes = await fetch(
         `https://data-api.binance.vision/api/v3/ticker/price?symbol=${encodeURIComponent(clean)}`,
@@ -213,6 +237,11 @@ export async function getBybitInstrumentInfo(
   };
 }
 
+function safeNum(val: string | number | undefined | null, fallback = 0): number {
+  const n = Number(val);
+  return Number.isFinite(n) ? n : fallback;
+}
+
 export async function getBybitWalletBalance(
   creds: BybitCredentials,
 ): Promise<{ ok: boolean; balance?: BybitBalanceInfo; error?: string }> {
@@ -220,13 +249,17 @@ export async function getBybitWalletBalance(
     list?: Array<{
       accountType?: string;
       totalEquity?: string;
+      totalWalletBalance?: string;
       totalAvailableBalance?: string;
+      totalInitialMargin?: string;
       totalPerpUPL?: string;
       coin?: Array<{
         coin?: string;
         equity?: string;
         availableToWithdraw?: string;
         walletBalance?: string;
+        totalPositionIM?: string;
+        totalOrderIM?: string;
         unrealisedPnl?: string;
       }>;
     }>;
@@ -242,19 +275,30 @@ export async function getBybitWalletBalance(
   const acc = res.result?.list?.[0];
   const usdt = acc?.coin?.find((c) => c.coin === "USDT");
 
-  const totalEquity = Number(acc?.totalEquity ?? usdt?.equity ?? 0);
-  const availableBalance = Number(
-    acc?.totalAvailableBalance ?? usdt?.availableToWithdraw ?? usdt?.walletBalance ?? 0,
+  const totalEquity = safeNum(acc?.totalEquity ?? usdt?.equity, 0);
+  const walletBalance = safeNum(usdt?.walletBalance ?? acc?.totalWalletBalance, totalEquity);
+  const unrealizedPnl = safeNum(acc?.totalPerpUPL ?? usdt?.unrealisedPnl, 0);
+  const rawMarginInUse = safeNum(
+    usdt?.totalPositionIM ?? acc?.totalInitialMargin,
+    0,
   );
-  const unrealizedPnl = Number(acc?.totalPerpUPL ?? usdt?.unrealisedPnl ?? 0);
+  const orderMargin = safeNum(usdt?.totalOrderIM, 0);
+  const apiAvail = safeNum(acc?.totalAvailableBalance, -1);
+  const usdtFreeEst = Math.max(0, walletBalance + unrealizedPnl - rawMarginInUse - orderMargin);
+  const availableBalance =
+    apiAvail > 0
+      ? apiAvail
+      : Math.max(safeNum(usdt?.availableToWithdraw, 0), usdtFreeEst);
 
   return {
     ok: true,
     balance: {
       accountType: acc?.accountType || "UNIFIED",
-      totalEquity: Number.isFinite(totalEquity) ? totalEquity : 0,
-      availableBalance: Number.isFinite(availableBalance) ? availableBalance : 0,
-      unrealizedPnl: Number.isFinite(unrealizedPnl) ? unrealizedPnl : 0,
+      totalEquity,
+      walletBalance,
+      availableBalance,
+      marginInUse: rawMarginInUse,
+      unrealizedPnl,
     },
   };
 }
@@ -269,10 +313,15 @@ export async function getBybitOpenPositions(
       size: string;
       avgPrice: string;
       markPrice: string;
+      positionValue: string;
+      positionIM?: string;
       leverage: string;
       unrealisedPnl: string;
       takeProfit: string;
       stopLoss: string;
+      liqPrice?: string;
+      createdTime?: string;
+      updatedTime?: string;
     }>;
   }>(creds, "GET", "/v5/position/list", {
     category: "linear",
@@ -282,18 +331,80 @@ export async function getBybitOpenPositions(
   if (!res.ok || !res.result?.list) return [];
 
   return res.result.list
-    .filter((p) => Number(p.size) > 0)
-    .map((p) => ({
-      symbol: p.symbol,
-      side: p.side,
-      size: Number(p.size),
-      avgPrice: Number(p.avgPrice),
-      markPrice: Number(p.markPrice),
-      leverage: p.leverage,
-      unrealisedPnl: Number(p.unrealisedPnl),
-      takeProfit: p.takeProfit,
-      stopLoss: p.stopLoss,
-    }));
+    .filter((p) => safeNum(p.size) > 0)
+    .map((p) => {
+      const size = safeNum(p.size);
+      const avgPrice = safeNum(p.avgPrice);
+      const markPrice = safeNum(p.markPrice, avgPrice);
+      const leverage = Math.max(1, safeNum(p.leverage, 1));
+      const positionValue = safeNum(p.positionValue, size * markPrice);
+      const rawIM = safeNum(p.positionIM, 0);
+      const positionIM = rawIM > 0 ? rawIM : positionValue / leverage;
+      const unrealisedPnl = safeNum(p.unrealisedPnl, 0);
+      const roiPercent = positionIM > 0 ? (unrealisedPnl / positionIM) * 100 : 0;
+      const tp = safeNum(p.takeProfit, 0);
+      const sl = safeNum(p.stopLoss, 0);
+      const liq = safeNum(p.liqPrice, 0);
+      const created = safeNum(p.createdTime, 0);
+      const updated = safeNum(p.updatedTime, 0);
+
+      return {
+        symbol: p.symbol,
+        side: p.side,
+        size,
+        avgPrice,
+        markPrice,
+        positionValue,
+        positionIM,
+        leverage,
+        unrealisedPnl,
+        roiPercent,
+        takeProfit: tp > 0 ? tp : null,
+        stopLoss: sl > 0 ? sl : null,
+        liqPrice: liq > 0 ? liq : null,
+        createdTime: created > 0 ? created : null,
+        updatedTime: updated > 0 ? updated : null,
+      };
+    });
+}
+
+export async function getBybitClosedPnl(
+  creds: BybitCredentials,
+  limit = 30,
+): Promise<BybitClosedPnlInfo[]> {
+  const res = await bybitPrivateRequest<{
+    list?: Array<{
+      orderId?: string;
+      symbol: string;
+      side: string;
+      qty: string;
+      avgEntryPrice: string;
+      avgExitPrice: string;
+      closedPnl: string;
+      leverage?: string;
+      createdTime?: string;
+      updatedTime?: string;
+    }>;
+  }>(creds, "GET", "/v5/position/closed-pnl", {
+    category: "linear",
+    limit: Math.min(50, Math.max(1, limit)),
+  });
+
+  if (!res.ok || !res.result?.list) return [];
+
+  return res.result.list.map((row, idx) => ({
+    id: row.orderId || `${row.symbol}-${row.updatedTime || idx}`,
+    symbol: row.symbol,
+    // In Bybit closed-pnl, `side` is the closing order side ("Sell" means a LONG was closed, "Buy" means a SHORT was closed)
+    side: row.side === "Sell" ? "LONG" : "SHORT",
+    qty: safeNum(row.qty),
+    avgEntryPrice: safeNum(row.avgEntryPrice),
+    avgExitPrice: safeNum(row.avgExitPrice),
+    closedPnl: safeNum(row.closedPnl),
+    leverage: Math.max(1, safeNum(row.leverage, 1)),
+    createdTime: safeNum(row.createdTime, Date.now()),
+    updatedTime: safeNum(row.updatedTime, Date.now()),
+  }));
 }
 
 export async function setBybitLeverage(
@@ -309,7 +420,6 @@ export async function setBybitLeverage(
     sellLeverage: levStr,
   });
 
-  // 110043 = leverage not modified (already at requested leverage) -> treat as success
   if (res.ok || res.retCode === 110043) {
     return { ok: true };
   }
@@ -324,6 +434,7 @@ export async function placeBybitLinearMarketOrder(
     qty: string;
     takeProfit?: string;
     stopLoss?: string;
+    reduceOnly?: boolean;
   },
 ): Promise<{ ok: boolean; orderId?: string; error?: string }> {
   const body: Record<string, unknown> = {
@@ -334,6 +445,9 @@ export async function placeBybitLinearMarketOrder(
     qty: params.qty,
   };
 
+  if (params.reduceOnly) {
+    body.reduceOnly = true;
+  }
   if (params.takeProfit) {
     body.takeProfit = params.takeProfit;
     body.tpTriggerBy = "MarkPrice";
@@ -354,4 +468,21 @@ export async function placeBybitLinearMarketOrder(
     return { ok: false, error: `${res.retMsg} (code ${res.retCode})` };
   }
   return { ok: true, orderId: res.result?.orderId };
+}
+
+export async function closeBybitLinearPosition(
+  creds: BybitCredentials,
+  params: {
+    symbol: string;
+    positionSide: "Buy" | "Sell";
+    qty: string;
+  },
+): Promise<{ ok: boolean; orderId?: string; error?: string }> {
+  const closingSide: "Buy" | "Sell" = params.positionSide === "Buy" ? "Sell" : "Buy";
+  return placeBybitLinearMarketOrder(creds, {
+    symbol: params.symbol,
+    side: closingSide,
+    qty: params.qty,
+    reduceOnly: true,
+  });
 }
