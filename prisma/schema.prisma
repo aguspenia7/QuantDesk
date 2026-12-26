@@ -71,8 +71,8 @@ model AppConfig {
   scannerEnabled      Boolean   @default(true)
   scannerIntervalSec  Int       @default(120)
   trackerIntervalSec  Int       @default(30)
-  minConfluenceScore  Int       @default(65)
-  defaultRiskReward   Float     @default(2.0)
+  minConfluenceScore  Int       @default(82)
+  defaultRiskReward   Float     @default(1.8)
   enabledTimeframes   String    @default("[\"15m\",\"1h\",\"4h\",\"1d\"]")
   lastCclRate         Float?
   lastCclUpdatedAt    DateTime?

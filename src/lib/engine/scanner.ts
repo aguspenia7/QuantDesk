@@ -81,7 +81,7 @@ export async function scanMarketsForSignals(
 
   const timeframes = options.timeframes?.length ? options.timeframes : enabledTimeframes;
   const minScore = options.minScoreOverride ?? config.minConfluenceScore;
-  const defaultRR = config.defaultRiskReward || 2.0;
+  const defaultRR = config.defaultRiskReward || 1.8;
   const persistSignals = options.persistSignals ?? true;
   const silent = options.silent ?? false;
 

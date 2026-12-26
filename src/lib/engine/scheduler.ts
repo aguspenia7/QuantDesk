@@ -127,7 +127,7 @@ export function startBackgroundEngine(): void {
     } catch {
       // Resilient background loop
     } finally {
-      state.cryptoWhaleTimer = setTimeout(runCryptoWhalesLoop, 180_000); // Every 3 min
+      state.cryptoWhaleTimer = setTimeout(runCryptoWhalesLoop, 600_000); // Every 10 min (mega-whales >= $10M only)
     }
   };
 

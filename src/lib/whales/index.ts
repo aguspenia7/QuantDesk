@@ -54,7 +54,8 @@ function formatWhaleTelegramHtml(w: WhaleEventPayload): string {
   ].join("\n");
 }
 
-export const MIN_WHALE_USD = 500_000;
+export const MIN_WHALE_USD = 10_000_000;
+export const MIN_13F_WHALE_USD = 10_000_000;
 
 export async function syncWhaleTrackers(options: SyncWhalesOptions = {}) {
   await ensureSqliteWal();
@@ -129,7 +130,9 @@ export async function syncWhaleTrackers(options: SyncWhalesOptions = {}) {
   const newlyCreated: WhaleEventPayload[] = [];
 
   for (const item of incoming) {
-    if (!Number.isFinite(item.usdValue) || item.usdValue < MIN_WHALE_USD) continue;
+    const minRequired =
+      item.category === "INSTITUTIONAL_13F" ? MIN_13F_WHALE_USD : MIN_WHALE_USD;
+    if (!Number.isFinite(item.usdValue) || item.usdValue < minRequired) continue;
     try {
       const existing = await prisma.whaleAlert.findUnique({
         where: { externalKey: item.externalKey },

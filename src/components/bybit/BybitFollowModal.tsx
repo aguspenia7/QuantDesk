@@ -189,10 +189,16 @@ export function BybitFollowModal({ signal, onClose, onExecuted }: BybitFollowMod
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm">
-      <div className="w-full max-w-2xl overflow-hidden rounded-2xl border border-zinc-800 bg-[#121215] shadow-2xl">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm">
+      <div
+        className="surface-card w-full max-w-2xl overflow-hidden rounded-2xl shadow-2xl"
+        style={{ backgroundColor: "var(--bg-card)", color: "var(--text-main)" }}
+      >
         {/* Header */}
-        <div className="flex items-center justify-between border-b border-zinc-800 px-5 py-4">
+        <div
+          className="flex items-center justify-between border-b px-5 py-4"
+          style={{ borderColor: "var(--border-main)" }}
+        >
           <div className="flex items-center gap-3">
             <div
               className={`flex h-9 w-9 items-center justify-center rounded-xl ${
@@ -470,7 +476,13 @@ export function BybitFollowModal({ signal, onClose, onExecuted }: BybitFollowMod
         </div>
 
         {/* Footer Actions */}
-        <div className="flex items-center justify-end gap-2.5 border-t border-zinc-800 bg-[#0E0E11] px-5 py-3.5">
+        <div
+          className="flex items-center justify-end gap-2.5 border-t px-5 py-3.5"
+          style={{
+            backgroundColor: "var(--bg-subtle)",
+            borderColor: "var(--border-main)",
+          }}
+        >
           <button
             type="button"
             onClick={onClose}

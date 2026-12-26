@@ -16,6 +16,7 @@ import {
   SeriesMarker,
   UTCTimestamp,
 } from "lightweight-charts";
+import { useAppTheme } from "@/components/providers/ThemeProvider";
 import { formatPrice } from "@/lib/format";
 import { buildBinanceKlineStreamUrl } from "@/lib/market/binance";
 import { TechnicalAnalysisResult } from "@/lib/quant";
@@ -96,6 +97,8 @@ export function TradingTerminalChart({
   activeSignal,
   signalMarkers = [],
 }: TradingTerminalChartProps) {
+  const { chartColors, isDark } = useAppTheme();
+
   const containerRef = useRef<HTMLDivElement | null>(null);
   const chartRef = useRef<IChartApi | null>(null);
   const candleSeriesRef = useRef<ISeriesApi<"Candlestick"> | null>(null);
@@ -157,44 +160,50 @@ export function TradingTerminalChart({
     if (!container || candles.length === 0) return;
 
     const priceFormat = getPriceFormat(candles, currency);
-    const totalHeight = visibility.rsi14 ? 540 : 420;
+    const totalHeight = visibility.rsi14 ? 510 : 400;
+
+    const upColor = isDark ? "#10B981" : "#059669";
+    const downColor = isDark ? "#F43F5E" : "#E11D48";
+    const emaColor = isDark ? "#F59E0B" : "#D97706";
+    const wmaColor = isDark ? "#A855F7" : "#7C3AED";
+    const pocColor = isDark ? "rgba(251, 146, 60, 0.88)" : "rgba(217, 119, 6, 0.9)";
 
     const chart = createChart(container, {
       width: container.clientWidth,
       height: totalHeight,
       layout: {
-        background: { type: ColorType.Solid, color: "#0D0D10" },
-        textColor: "#A1A1AA",
+        background: { type: ColorType.Solid, color: chartColors.bg },
+        textColor: chartColors.text,
         fontFamily:
           '"Inter", "Segoe UI", ui-sans-serif, system-ui, sans-serif',
         fontSize: 11,
         panes: {
-          separatorColor: "rgba(255, 255, 255, 0.08)",
-          separatorHoverColor: "#F59E0B",
+          separatorColor: chartColors.border,
+          separatorHoverColor: emaColor,
           enableResize: true,
         },
       },
       grid: {
-        vertLines: { color: "rgba(255, 255, 255, 0.04)" },
-        horzLines: { color: "rgba(255, 255, 255, 0.04)" },
+        vertLines: { color: chartColors.grid },
+        horzLines: { color: chartColors.grid },
       },
       crosshair: {
         mode: CrosshairMode.Normal,
         vertLine: {
-          color: "rgba(245, 158, 11, 0.45)",
-          labelBackgroundColor: "#27272A",
+          color: chartColors.crosshair,
+          labelBackgroundColor: chartColors.crosshairLabelBg,
         },
         horzLine: {
-          color: "rgba(245, 158, 11, 0.45)",
-          labelBackgroundColor: "#27272A",
+          color: chartColors.crosshair,
+          labelBackgroundColor: chartColors.crosshairLabelBg,
         },
       },
       rightPriceScale: {
-        borderColor: "rgba(255, 255, 255, 0.08)",
+        borderColor: chartColors.border,
         scaleMargins: { top: 0.1, bottom: 0.18 },
       },
       timeScale: {
-        borderColor: "rgba(255, 255, 255, 0.08)",
+        borderColor: chartColors.border,
         timeVisible: timeframe !== "1d",
         secondsVisible: false,
         rightOffset: 10,
@@ -207,12 +216,12 @@ export function TradingTerminalChart({
     const candleSeries = chart.addSeries(
       CandlestickSeries,
       {
-        upColor: "#10B981",
-        downColor: "#F43F5E",
-        borderUpColor: "#10B981",
-        borderDownColor: "#F43F5E",
-        wickUpColor: "#10B981",
-        wickDownColor: "#F43F5E",
+        upColor,
+        downColor,
+        borderUpColor: upColor,
+        borderDownColor: downColor,
+        wickUpColor: upColor,
+        wickDownColor: downColor,
         priceFormat,
       },
       0,
@@ -248,17 +257,21 @@ export function TradingTerminalChart({
         value: c.volume,
         color:
           c.close >= c.open
-            ? "rgba(16, 185, 129, 0.18)"
-            : "rgba(244, 63, 94, 0.18)",
+            ? isDark
+              ? "rgba(16, 185, 129, 0.2)"
+              : "rgba(5, 150, 105, 0.22)"
+            : isDark
+              ? "rgba(244, 63, 94, 0.2)"
+              : "rgba(225, 29, 72, 0.22)",
       })),
     );
     volumeSeriesRef.current = volumeSeries;
 
-    // 3. EMA 200 (Clean line — no right-axis clutter; exact price shown in header pills)
+    // 3. EMA 200 (Clean line — exact value shown in header pill)
     const emaSeries = chart.addSeries(
       LineSeries,
       {
-        color: "#F59E0B",
+        color: emaColor,
         lineWidth: 2,
         priceLineVisible: false,
         lastValueVisible: false,
@@ -275,11 +288,11 @@ export function TradingTerminalChart({
     );
     emaSeriesRef.current = emaSeries;
 
-    // 4. WMA 200 (Clean line — no right-axis clutter; exact price shown in header pills)
+    // 4. WMA 200 (Clean line — exact value shown in header pill)
     const wmaSeries = chart.addSeries(
       LineSeries,
       {
-        color: "#A855F7",
+        color: wmaColor,
         lineWidth: 2,
         lineStyle: LineStyle.Solid,
         priceLineVisible: false,
@@ -297,7 +310,7 @@ export function TradingTerminalChart({
     );
     wmaSeriesRef.current = wmaSeries;
 
-    // 5. Key Support & Resistance (ONLY closest Support + closest Resistance, subtle & non-overlapping)
+    // 5. Key Support & Resistance (Closest Support + Closest Resistance, subtle & clean)
     srPriceLinesRef.current = [];
     if (visibility.levels) {
       const closestSupport = analysis.latest.nearestSupport;
@@ -307,7 +320,7 @@ export function TradingTerminalChart({
         srPriceLinesRef.current.push(
           candleSeries.createPriceLine({
             price: closestResistance.price,
-            color: "rgba(244, 63, 94, 0.55)",
+            color: isDark ? "rgba(244, 63, 94, 0.55)" : "rgba(225, 29, 72, 0.55)",
             lineWidth: 1,
             lineStyle: LineStyle.Dashed,
             axisLabelVisible: false,
@@ -319,7 +332,7 @@ export function TradingTerminalChart({
         srPriceLinesRef.current.push(
           candleSeries.createPriceLine({
             price: closestSupport.price,
-            color: "rgba(16, 185, 129, 0.55)",
+            color: isDark ? "rgba(16, 185, 129, 0.55)" : "rgba(5, 150, 105, 0.55)",
             lineWidth: 1,
             lineStyle: LineStyle.Dashed,
             axisLabelVisible: false,
@@ -329,13 +342,13 @@ export function TradingTerminalChart({
       }
     }
 
-    // 5a. Volume Profile Key Lines: ONLY POC gets a clean axis badge; VAH/VAL are subtle range lines
+    // 5a. Volume Profile Key Lines: ONLY POC gets axis badge; VAH/VAL stay subtle
     if (visibility.volumeProfile && analysis.volumeProfile) {
       const vp = analysis.volumeProfile;
       srPriceLinesRef.current.push(
         candleSeries.createPriceLine({
           price: vp.poc,
-          color: "rgba(251, 146, 60, 0.85)",
+          color: pocColor,
           lineWidth: 2,
           lineStyle: LineStyle.Solid,
           axisLabelVisible: true,
@@ -343,7 +356,7 @@ export function TradingTerminalChart({
         }),
         candleSeries.createPriceLine({
           price: vp.vah,
-          color: "rgba(212, 212, 216, 0.32)",
+          color: chartColors.vaLine,
           lineWidth: 1,
           lineStyle: LineStyle.Dotted,
           axisLabelVisible: false,
@@ -351,7 +364,7 @@ export function TradingTerminalChart({
         }),
         candleSeries.createPriceLine({
           price: vp.val,
-          color: "rgba(212, 212, 216, 0.32)",
+          color: chartColors.vaLine,
           lineWidth: 1,
           lineStyle: LineStyle.Dotted,
           axisLabelVisible: false,
@@ -360,12 +373,12 @@ export function TradingTerminalChart({
       );
     }
 
-    // 5b. Active / Selected Signal Entry / TP / SL (Clean & unmistakable on the right axis)
+    // 5b. Active / Selected Signal Entry / TP / SL
     if (visibility.signalLevels && activeSignal) {
       srPriceLinesRef.current.push(
         candleSeries.createPriceLine({
           price: activeSignal.entryPrice,
-          color: "#F4F4F5",
+          color: chartColors.entryLine,
           lineWidth: 2,
           lineStyle: LineStyle.Solid,
           axisLabelVisible: true,
@@ -373,7 +386,7 @@ export function TradingTerminalChart({
         }),
         candleSeries.createPriceLine({
           price: activeSignal.takeProfit,
-          color: "#10B981",
+          color: upColor,
           lineWidth: 2,
           lineStyle: LineStyle.Dashed,
           axisLabelVisible: true,
@@ -381,7 +394,7 @@ export function TradingTerminalChart({
         }),
         candleSeries.createPriceLine({
           price: activeSignal.stopLoss,
-          color: "#F43F5E",
+          color: downColor,
           lineWidth: 2,
           lineStyle: LineStyle.Dashed,
           axisLabelVisible: true,
@@ -419,7 +432,7 @@ export function TradingTerminalChart({
         builtMarkers.push({
           time: snapped as UTCTimestamp,
           position: isShort ? "aboveBar" : "belowBar",
-          color: isShort ? "#F43F5E" : "#10B981",
+          color: isShort ? downColor : upColor,
           shape: isShort ? "arrowDown" : "arrowUp",
           text: `${m.type}${suffix}`,
         });
@@ -431,12 +444,12 @@ export function TradingTerminalChart({
       }
     }
 
-    // 6. RSI (14) Synchronized Sub-Pane (Pane 1 — clean without redundant axis labels)
+    // 6. RSI (14) Synchronized Sub-Pane
     if (visibility.rsi14) {
       const rsiSeries = chart.addSeries(
         LineSeries,
         {
-          color: "#F59E0B",
+          color: emaColor,
           lineWidth: 2,
           priceLineVisible: false,
           lastValueVisible: true,
@@ -456,15 +469,15 @@ export function TradingTerminalChart({
       );
       rsiSeries.createPriceLine({
         price: 70,
-        color: "rgba(244, 63, 94, 0.55)",
+        color: isDark ? "rgba(244, 63, 94, 0.5)" : "rgba(225, 29, 72, 0.45)",
         lineWidth: 1,
         lineStyle: LineStyle.Dashed,
         axisLabelVisible: false,
-        title: "Sobrecompra 70",
+        title: "70",
       });
       rsiSeries.createPriceLine({
         price: 50,
-        color: "rgba(148, 163, 184, 0.25)",
+        color: isDark ? "rgba(148, 163, 184, 0.25)" : "rgba(100, 116, 139, 0.25)",
         lineWidth: 1,
         lineStyle: LineStyle.Dotted,
         axisLabelVisible: false,
@@ -472,11 +485,11 @@ export function TradingTerminalChart({
       });
       rsiSeries.createPriceLine({
         price: 30,
-        color: "rgba(16, 185, 129, 0.55)",
+        color: isDark ? "rgba(16, 185, 129, 0.5)" : "rgba(5, 150, 105, 0.45)",
         lineWidth: 1,
         lineStyle: LineStyle.Dashed,
         axisLabelVisible: false,
-        title: "Sobreventa 30",
+        title: "30",
       });
       rsiSeriesRef.current = rsiSeries;
 
@@ -489,18 +502,18 @@ export function TradingTerminalChart({
       rsiSeriesRef.current = null;
     }
 
-    // Default visible range: clean last ~130 candles
+    // Default visible range: clean last ~125 candles
     const totalBars = candles.length;
-    if (totalBars > 130) {
+    if (totalBars > 125) {
       chart.timeScale().setVisibleLogicalRange({
-        from: totalBars - 130,
+        from: totalBars - 125,
         to: totalBars + 8,
       });
     } else {
       chart.timeScale().fitContent();
     }
 
-    // Crosshair sync with top bar
+    // Crosshair sync
     chart.subscribeCrosshairMove((param) => {
       if (!param.time || typeof param.time !== "number") {
         setReadout(defaultReadout);
@@ -524,7 +537,7 @@ export function TradingTerminalChart({
       });
     });
 
-    // Translucent Volume Profile histogram anchored on LEFT edge (zero clash with right price axis!)
+    // Left-aligned translucent Volume Profile histogram
     const mainPaneMaxHeight = visibility.rsi14 ? Math.round(totalHeight * 0.74) : totalHeight - 28;
     const syncVpOverlay = () => {
       if (!visibility.volumeProfile || !analysis.volumeProfile) {
@@ -605,6 +618,8 @@ export function TradingTerminalChart({
     wmaMap,
     rsiMap,
     defaultReadout,
+    chartColors,
+    isDark,
   ]);
 
   // Live Binance Kline WebSocket updates for Crypto charts
@@ -671,62 +686,74 @@ export function TradingTerminalChart({
   const isUpCandle = (readout.close ?? 0) >= (readout.open ?? 0);
 
   return (
-    <div className="overflow-hidden rounded-xl border border-zinc-800/80 bg-[#0D0D10]">
-      {/* Clean Dedicated Legend Bar ABOVE the canvas (never overlaps candles!) */}
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-zinc-800/70 bg-zinc-950/60 px-3.5 py-2 text-xs">
+    <div
+      className="overflow-hidden rounded-xl border transition-colors"
+      style={{
+        backgroundColor: chartColors.bg,
+        borderColor: "var(--border-main)",
+      }}
+    >
+      {/* Clean Dedicated Legend Bar ABOVE the canvas */}
+      <div
+        className="flex flex-wrap items-center justify-between gap-2 border-b px-3.5 py-2 text-xs"
+        style={{
+          backgroundColor: "var(--bg-subtle)",
+          borderColor: "var(--border-main)",
+        }}
+      >
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1 font-mono text-[11px] tabular-nums">
-          <span className="font-sans text-xs font-bold text-zinc-200">
-            Vela ({timeframe})
+          <span className="font-sans text-xs font-bold" style={{ color: "var(--text-main)" }}>
+            OHLC ({timeframe})
           </span>
-          <span className="text-zinc-400">
+          <span style={{ color: "var(--text-muted)" }}>
             Ap{" "}
-            <span className={isUpCandle ? "text-emerald-400" : "text-rose-400"}>
+            <span style={{ color: isUpCandle ? "var(--bull-text)" : "var(--bear-text)" }}>
               {formatPrice(readout.open, currency)}
             </span>
           </span>
-          <span className="text-zinc-400">
+          <span style={{ color: "var(--text-muted)" }}>
             Máx{" "}
-            <span className={isUpCandle ? "text-emerald-400" : "text-rose-400"}>
+            <span style={{ color: isUpCandle ? "var(--bull-text)" : "var(--bear-text)" }}>
               {formatPrice(readout.high, currency)}
             </span>
           </span>
-          <span className="text-zinc-400">
+          <span style={{ color: "var(--text-muted)" }}>
             Mín{" "}
-            <span className={isUpCandle ? "text-emerald-400" : "text-rose-400"}>
+            <span style={{ color: isUpCandle ? "var(--bull-text)" : "var(--bear-text)" }}>
               {formatPrice(readout.low, currency)}
             </span>
           </span>
-          <span className="text-zinc-400">
+          <span style={{ color: "var(--text-muted)" }}>
             Cierre{" "}
-            <span className={isUpCandle ? "text-emerald-400" : "text-rose-400"}>
+            <span className="font-semibold" style={{ color: isUpCandle ? "var(--bull-text)" : "var(--bear-text)" }}>
               {formatPrice(readout.close, currency)}
             </span>
           </span>
         </div>
 
         {/* Indicator Value Pills */}
-        <div className="flex flex-wrap items-center gap-2 font-mono text-[11px] tabular-nums">
+        <div className="flex flex-wrap items-center gap-1.5 font-mono text-[11px] tabular-nums">
           {visibility.ema200 && readout.ema200 !== null && (
-            <span className="inline-flex items-center gap-1.5 rounded-full bg-amber-500/10 px-2 py-0.5 text-amber-300 ring-1 ring-amber-500/20">
-              <span className="h-1.5 w-1.5 rounded-full bg-amber-400" />
+            <span className="inline-flex items-center gap-1.5 rounded-full bg-amber-500/12 px-2 py-0.5 font-semibold text-amber-400">
+              <span className="h-1.5 w-1.5 rounded-full bg-amber-500" />
               EMA 200: {formatPrice(readout.ema200, currency)}
             </span>
           )}
           {visibility.wma200 && readout.wma200 !== null && (
-            <span className="inline-flex items-center gap-1.5 rounded-full bg-purple-500/10 px-2 py-0.5 text-purple-300 ring-1 ring-purple-500/20">
-              <span className="h-1.5 w-1.5 rounded-full bg-purple-400" />
+            <span className="inline-flex items-center gap-1.5 rounded-full bg-purple-500/12 px-2 py-0.5 font-semibold text-purple-400">
+              <span className="h-1.5 w-1.5 rounded-full bg-purple-500" />
               WMA 200: {formatPrice(readout.wma200, currency)}
             </span>
           )}
           {visibility.volumeProfile && analysis.volumeProfile && (
-            <span className="inline-flex items-center gap-1.5 rounded-full bg-orange-500/10 px-2 py-0.5 text-orange-300 ring-1 ring-orange-500/20">
-              <span className="h-1.5 w-1.5 rounded-full bg-orange-400" />
+            <span className="inline-flex items-center gap-1.5 rounded-full bg-orange-500/12 px-2 py-0.5 font-semibold text-orange-400">
+              <span className="h-1.5 w-1.5 rounded-full bg-orange-500" />
               POC: {formatPrice(analysis.volumeProfile.poc, currency)}
             </span>
           )}
           {visibility.rsi14 && readout.rsi14 !== null && (
-            <span className="inline-flex items-center gap-1.5 rounded-full bg-amber-500/10 px-2 py-0.5 text-amber-300 ring-1 ring-amber-500/20">
-              <span className="h-1.5 w-1.5 rounded-full bg-amber-400" />
+            <span className="inline-flex items-center gap-1.5 rounded-full bg-teal-500/12 px-2 py-0.5 font-semibold text-teal-400">
+              <span className="h-1.5 w-1.5 rounded-full bg-teal-500" />
               RSI: {readout.rsi14.toFixed(1)}
             </span>
           )}
@@ -737,8 +764,8 @@ export function TradingTerminalChart({
       <div className="relative w-full">
         {visibility.volumeProfile && vpBars.length > 0 && (
           <div
-            className="pointer-events-none absolute left-0 top-0 z-[5] w-[110px] overflow-hidden"
-            style={{ height: visibility.rsi14 ? "396px" : "392px" }}
+            className="pointer-events-none absolute left-0 top-0 z-[5] w-[104px] overflow-hidden"
+            style={{ height: visibility.rsi14 ? "372px" : "372px" }}
           >
             {vpBars.map((bar, idx) => (
               <div
@@ -748,19 +775,29 @@ export function TradingTerminalChart({
                   top: `${bar.top}px`,
                   height: `${bar.height}px`,
                   width: `${Math.max(4, bar.widthPct)}%`,
-                  opacity: bar.isPoc ? 0.65 : bar.inValueArea ? 0.36 : 0.16,
+                  opacity: isDark
+                    ? bar.isPoc
+                      ? 0.62
+                      : bar.inValueArea
+                        ? 0.34
+                        : 0.14
+                    : bar.isPoc
+                      ? 0.52
+                      : bar.inValueArea
+                        ? 0.28
+                        : 0.12,
                 }}
               >
                 <div
                   style={{
                     width: `${bar.buyPct}%`,
-                    backgroundColor: bar.isPoc ? "#FB923C" : "#10B981",
+                    backgroundColor: bar.isPoc ? "#EA580C" : "#059669",
                   }}
                 />
                 <div
                   style={{
                     width: `${100 - bar.buyPct}%`,
-                    backgroundColor: bar.isPoc ? "#F59E0B" : "#F43F5E",
+                    backgroundColor: bar.isPoc ? "#D97706" : "#E11D48",
                   }}
                 />
               </div>

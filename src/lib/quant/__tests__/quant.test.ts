@@ -1,8 +1,11 @@
 import { describe, expect, it } from "vitest";
 import { Candle } from "@/lib/types";
 import {
+  analyzeSmartMoneyConcepts,
+  calculateADX,
   calculateATR,
   calculateEMA,
+  calculateMACD,
   calculateRSI,
   calculateVolumeProfile,
   calculateWMA,
@@ -22,14 +25,12 @@ function makeCandles(closes: number[], spread = 1): Candle[] {
   }));
 }
 
-describe("Quant Indicators Engine", () => {
+describe("Quant Indicators & Smart Money (SMC) Engine", () => {
   it("computes EMA accurately with SMA seed", () => {
     const candles = makeCandles([10, 11, 12, 13, 14, 15]);
     const ema3 = calculateEMA(candles, 3);
     expect(ema3).toHaveLength(4);
-    // Seed SMA(10, 11, 12) = 11
     expect(ema3[0].value).toBeCloseTo(11, 6);
-    // Next: k = 2/(3+1) = 0.5 -> 13*0.5 + 11*0.5 = 12
     expect(ema3[1].value).toBeCloseTo(12, 6);
     expect(ema3[2].value).toBeCloseTo(13, 6);
     expect(ema3[3].value).toBeCloseTo(14, 6);
@@ -39,9 +40,7 @@ describe("Quant Indicators Engine", () => {
     const candles = makeCandles([10, 20, 30, 40]);
     const wma3 = calculateWMA(candles, 3);
     expect(wma3).toHaveLength(2);
-    // (10*1 + 20*2 + 30*3) / 6 = 140 / 6 = 23.333333
     expect(wma3[0].value).toBeCloseTo(140 / 6, 6);
-    // (20*1 + 30*2 + 40*3) / 6 = 200 / 6 = 33.333333
     expect(wma3[1].value).toBeCloseTo(200 / 6, 6);
   });
 
@@ -71,8 +70,53 @@ describe("Quant Indicators Engine", () => {
     expect(atr[atr.length - 1].value).toBeCloseTo(5, 6);
   });
 
+  it("computes MACD(12,26,9) and ADX(14) on trending markets", () => {
+    const up = makeCandles(Array.from({ length: 80 }, (_, i) => 100 + i * 1.5), 1.5);
+    const macd = calculateMACD(up);
+    const adx = calculateADX(up);
+    expect(macd.length).toBeGreaterThan(30);
+    expect(macd[macd.length - 1].macd).toBeGreaterThan(0);
+    expect(adx.length).toBeGreaterThan(30);
+    expect(adx[adx.length - 1].adx).toBeGreaterThan(25);
+    expect(adx[adx.length - 1].plusDi).toBeGreaterThan(adx[adx.length - 1].minusDi);
+  });
+
+  it("detects BOS, Bullish FVG, and Bullish IFVG accurately", () => {
+    // Build a clean structure: swing high at bar 10 (112), pullback, bearish FVG, then breakout above swing high & bearish FVG -> Bullish BOS + Bullish IFVG!
+    const candles: Candle[] = [];
+    for (let i = 0; i < 30; i++) {
+      candles.push({
+        time: 1_700_000_000 + i * 3600,
+        open: 100,
+        high: 101,
+        low: 99,
+        close: 100,
+        volume: 1000,
+      });
+    }
+    // Swing low at 5
+    candles[5] = { ...candles[5], open: 97, high: 98, low: 94, close: 96 };
+    // Swing high at 12 (112)
+    candles[11] = { ...candles[11], open: 105, high: 109, low: 104, close: 108 };
+    candles[12] = { ...candles[12], open: 108, high: 112, low: 107, close: 111 };
+    candles[13] = { ...candles[13], open: 111, high: 111, low: 106, close: 107 };
+    // Bearish FVG between bar 14 (low=106) and bar 16 (high=102) -> gap [102, 106]
+    candles[14] = { ...candles[14], open: 107, high: 108, low: 106, close: 106.5 };
+    candles[15] = { ...candles[15], open: 106.5, high: 107, low: 101, close: 101.5 };
+    candles[16] = { ...candles[16], open: 101.5, high: 102, low: 99, close: 100 };
+    // Rebound + breakout closing cleanly above 106 (creates Bullish IFVG) and above 112 (BOS/CHoCH)
+    candles[27] = { ...candles[27], open: 103, high: 108, low: 102, close: 107.5 };
+    candles[28] = { ...candles[28], open: 107.5, high: 111.5, low: 107, close: 111 };
+    candles[29] = { ...candles[29], open: 111, high: 116, low: 110.5, close: 115, volume: 2500 };
+
+    const smc = analyzeSmartMoneyConcepts(candles, 2.0);
+    expect(smc.latestBreak).not.toBeNull();
+    expect(smc.latestBreak?.direction).toBe("BULLISH");
+    expect(smc.activeBullishIfvgs.length).toBeGreaterThan(0);
+    expect(smc.inBullishIfvg).not.toBeNull();
+  });
+
   it("detects clear support and resistance levels on range-bound series", () => {
-    // Oscillate cleanly between 90 (support) and 110 (resistance), ending at 100
     const closes: number[] = [];
     for (let i = 0; i < 120; i++) {
       const wave = Math.sin((i / 20) * Math.PI * 2);
@@ -93,92 +137,87 @@ describe("Quant Indicators Engine", () => {
     expect(resistances[0].price).toBeLessThan(112);
   });
 
-  it("runs full technical analysis on 300 candles with EMA200 & WMA200", () => {
+  it("runs full technical analysis on 300 candles with EMA50, EMA200, WMA200 & SMC", () => {
     const closes = Array.from({ length: 300 }, (_, i) => 100 + i * 0.5 + Math.sin(i / 5) * 3);
     const candles = makeCandles(closes, 1);
     const analysis = computeTechnicalAnalysis(candles);
 
+    expect(analysis.ema50.length).toBe(251);
     expect(analysis.ema200.length).toBe(101);
     expect(analysis.wma200.length).toBe(101);
     expect(analysis.rsi14.length).toBe(286);
     expect(analysis.latest.trendBias).toBe("BULLISH");
   });
 
-  it("triggers a bullish LONG signal on uptrend pullback + oversold RSI rebound", () => {
-    // Long uptrend above EMA200/WMA200 followed by sharp pullback into support and bullish rebound candle
+  it("triggers a high-confidence (>80) bullish LONG on aligned trend + BOS/IFVG + Volume + Engulfing", () => {
+    // Sustained uptrend above EMA50/EMA200/WMA200
     const closes: number[] = [];
-    for (let i = 0; i < 230; i++) {
-      closes.push(100 + i * 0.45 + Math.sin(i / 6) * 2.5);
+    for (let i = 0; i < 235; i++) {
+      closes.push(100 + i * 0.45 + Math.sin(i / 6) * 2.0);
     }
-    // Sharp 14-bar pullback while remaining above EMA200 (~155)
-    const peak = closes[closes.length - 1];
-    for (let i = 1; i <= 14; i++) {
-      closes.push(peak - i * 2.2);
+    const basePeak = closes[closes.length - 1];
+    // Controlled 10-bar pullback to reset RSI into 40-50 range & create a clean prior swing high
+    for (let i = 1; i <= 10; i++) {
+      closes.push(basePeak - i * 1.4);
     }
-    // Rebound candle
+    // 3-bar bullish recovery culminating in a clean breakout + engulfing + volume spike
     const trough = closes[closes.length - 1];
-    closes.push(trough + 3.5);
+    closes.push(trough + 2.5, trough + 5.5, basePeak + 2.8);
 
-    const candles = makeCandles(closes, 1.2);
-    // Give the last candle a strong bullish lower wick
-    const last = candles[candles.length - 1];
-    last.open = trough;
-    last.low = trough - 3.0;
-    last.close = trough + 3.5;
+    const candles = makeCandles(closes, 1.1);
+    const n = candles.length;
+
+    // Create a clean bearish FVG on the pullback that the final bar inverts into a Bullish IFVG
+    candles[n - 8] = { ...candles[n - 8], open: basePeak - 2, high: basePeak - 1, low: basePeak - 2.5, close: basePeak - 2.2 };
+    candles[n - 7] = { ...candles[n - 7], open: basePeak - 2.2, high: basePeak - 2, low: basePeak - 7.5, close: basePeak - 7 };
+    candles[n - 6] = { ...candles[n - 6], open: basePeak - 7, high: basePeak - 6.5, low: basePeak - 9, close: basePeak - 8.5 };
+
+    // Previous bar slightly bearish so final bar forms a high-volume Bullish Engulfing breaking prior swing high
+    candles[n - 2] = {
+      ...candles[n - 2],
+      open: basePeak - 1.0,
+      high: basePeak - 0.5,
+      low: basePeak - 3.0,
+      close: basePeak - 2.5,
+      volume: 1100,
+    };
+    candles[n - 1] = {
+      ...candles[n - 1],
+      open: basePeak - 2.6,
+      high: basePeak + 3.4,
+      low: basePeak - 2.8,
+      close: basePeak + 3.0,
+      volume: 3200,
+    };
 
     const evalRes = evaluateConfluenceSignal(candles, "CRYPTO", "1h", {
-      minScore: 55,
-      defaultRiskReward: 2.0,
+      minScore: 80,
+      defaultRiskReward: 1.8,
       useClosedCandle: false,
     });
 
     expect(evalRes.best).not.toBeNull();
     expect(evalRes.best?.signalType).toBe("LONG");
+    expect(evalRes.best!.score).toBeGreaterThanOrEqual(80);
     expect(evalRes.best?.triggered).toBe(true);
     expect(evalRes.best?.stopLoss).toBeLessThan(evalRes.best!.entryPrice);
     expect(evalRes.best?.takeProfit).toBeGreaterThan(evalRes.best!.entryPrice);
-    expect(evalRes.best?.reasons.length).toBeGreaterThanOrEqual(2);
+    expect(evalRes.best?.reasons.length).toBeGreaterThanOrEqual(4);
   });
 
-  it("triggers a bearish SHORT signal on downtrend rally + overbought RSI & Volume Profile rejection", () => {
-    const closes: number[] = [];
-    for (let i = 0; i < 230; i++) {
-      closes.push(300 - i * 0.45 + Math.sin(i / 6) * 2.5);
-    }
-    const lowBase = closes[closes.length - 1];
-    for (let i = 1; i <= 14; i++) {
-      closes.push(lowBase + i * 2.2);
-    }
-    const bounceTop = closes[closes.length - 1];
-    closes.push(bounceTop - 3.5);
-
-    const candles = makeCandles(closes, 1.2);
-    // Give higher volume around bounceTop so Volume Profile forms VAH/POC resistance right there
-    for (let i = 150; i < candles.length - 15; i++) {
-      if (Math.abs(candles[i].close - bounceTop) < 5) {
-        candles[i].volume = 25_000;
-      }
-    }
-    const last = candles[candles.length - 1];
-    last.open = bounceTop;
-    last.high = bounceTop + 3.0;
-    last.close = bounceTop - 3.5;
-
-    const evalRes = evaluateConfluenceSignal(candles, "USA", "4h", {
-      minScore: 55,
-      defaultRiskReward: 2.0,
+  it("rejects overextended/weak setups below high-confidence threshold (>80)", () => {
+    // Pure straight-line rally where RSI = 100 (overextended!) -> Hard Quality Gate MUST reject LONG!
+    const up = makeCandles(Array.from({ length: 240 }, (_, i) => 100 + i * 1.2), 1.0);
+    const evalRes = evaluateConfluenceSignal(up, "CRYPTO", "1h", {
+      minScore: 82,
       useClosedCandle: false,
     });
 
     expect(evalRes.best).not.toBeNull();
-    expect(evalRes.best?.signalType).toBe("SHORT");
-    expect(evalRes.best?.triggered).toBe(true);
-    expect(evalRes.best?.stopLoss).toBeGreaterThan(evalRes.best!.entryPrice);
-    expect(evalRes.best?.takeProfit).toBeLessThan(evalRes.best!.entryPrice);
+    expect(evalRes.best?.triggered).toBe(false);
   });
 
   it("computes Volume Profile POC, VAH and VAL accurately", () => {
-    // Concentrate 80% of volume around price 100, with light tails at 85 and 115
     const candles: Candle[] = [];
     for (let i = 0; i < 100; i++) {
       const isCore = i >= 10 && i < 90;

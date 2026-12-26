@@ -40,7 +40,7 @@ interface BybitRecentTradeResponse {
   };
 }
 
-const MIN_WHALE_TRADE_USD = 500_000;
+const MIN_WHALE_TRADE_USD = 10_000_000;
 
 function formatUsdShort(v: number): string {
   if (v >= 1_000_000) return `$${(v / 1_000_000).toFixed(2)}M`;
@@ -94,9 +94,9 @@ function aggregateSweeps(
 }
 
 /**
- * Tracks ONLY genuine institutional Crypto Whale executions (>= $500,000 USD)
+ * Tracks ONLY mega institutional Crypto Whale executions (>= $10,000,000 USD)
  * on Spot (Binance Spot) and Perpetual Futures (Binance Futures & Bybit Linear).
- * Zero wallet-to-wallet transfers.
+ * Zero wallet-to-wallet transfers and zero sub-$10M noise.
  */
 export async function fetchCryptoWhaleMoves(): Promise<CryptoWhaleMove[]> {
   const moves: CryptoWhaleMove[] = [];

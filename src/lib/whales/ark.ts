@@ -164,6 +164,7 @@ export async function syncArkDailyHoldings(): Promise<{
         for (const row of currentRows) {
           const prev = prevByCusip.get(row.cusip);
           if (!prev) {
+            if (row.marketValue < 10_000_000) continue;
             moves.push({
               externalKey: `ARK:${cfg.fund}:${currentDate}:${row.cusip}:NEW`,
               category: "ARK_DAILY",
@@ -197,7 +198,7 @@ export async function syncArkDailyHoldings(): Promise<{
 
           const estPrice = row.shares > 0 ? row.marketValue / row.shares : 0;
           const deltaUsd = Math.abs(diff) * estPrice;
-          if (deltaUsd < 500_000) continue;
+          if (deltaUsd < 10_000_000) continue;
 
           const action = diff > 0 ? "BUY" : "SELL";
           moves.push({
@@ -229,6 +230,7 @@ export async function syncArkDailyHoldings(): Promise<{
 
         for (const prev of prevRows) {
           if (currByCusip.has(prev.cusip)) continue;
+          if (prev.marketValue < 10_000_000) continue;
           moves.push({
             externalKey: `ARK:${cfg.fund}:${currentDate}:${prev.cusip}:EXIT`,
             category: "ARK_DAILY",

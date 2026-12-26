@@ -7,6 +7,7 @@ import {
   Cpu,
   KeyRound,
   Loader2,
+  Palette,
   Save,
   Send,
   Sliders,
@@ -16,6 +17,7 @@ import {
 } from "lucide-react";
 import { useMarketData } from "@/components/providers/MarketDataProvider";
 import { useNotifications } from "@/components/providers/NotificationProvider";
+import { AppTheme, THEME_META, useAppTheme } from "@/components/providers/ThemeProvider";
 import { Timeframe } from "@/lib/types";
 
 interface SettingsPayload {
@@ -63,6 +65,7 @@ const ALL_TIMEFRAMES: Timeframe[] = ["1m", "5m", "15m", "1h", "4h", "1d"];
 
 export function SettingsClient() {
   const { refreshPrices } = useMarketData();
+  const { theme, setTheme } = useAppTheme();
   const {
     permission,
     requestBrowserPermission,
@@ -101,8 +104,8 @@ export function SettingsClient() {
   const [scannerEnabled, setScannerEnabled] = useState(true);
   const [scannerIntervalSec, setScannerIntervalSec] = useState(120);
   const [trackerIntervalSec, setTrackerIntervalSec] = useState(30);
-  const [minConfluenceScore, setMinConfluenceScore] = useState(65);
-  const [defaultRiskReward, setDefaultRiskReward] = useState(2.0);
+  const [minConfluenceScore, setMinConfluenceScore] = useState(82);
+  const [defaultRiskReward, setDefaultRiskReward] = useState(1.8);
   const [enabledTimeframes, setEnabledTimeframes] = useState<Timeframe[]>([
     "15m",
     "1h",
@@ -376,6 +379,98 @@ export function SettingsClient() {
           <b>Modo Demo Público Activo:</b> Esta instancia online es de demostración para portafolio. No almacena claves privadas y las credenciales están bloqueadas en solo lectura. Podés probar gráficos en vivo, el Radar, Ballenas y el simulador de órdenes de Bybit libremente.
         </div>
       )}
+
+      {/* Apariencia y Tema Visual */}
+      <section className="surface-card rounded-2xl p-5">
+        <div className="mb-4 flex items-center justify-between border-b border-theme pb-3">
+          <div className="flex items-center gap-2.5">
+            <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-amber-500/15 text-amber-400">
+              <Palette className="h-4 w-4" />
+            </div>
+            <div>
+              <h2 className="text-sm font-bold text-main">
+                Apariencia y Tema Visual
+              </h2>
+              <p className="text-[11px] text-muted">
+                Elegí entre modo oscuro suave (Grafito, por defecto) o tonos claros sin blanco puro. El cambio se aplica al instante en toda la plataforma y en los gráficos.
+              </p>
+            </div>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+          {(
+            [
+              {
+                id: "twilight" as AppTheme,
+                title: "Grafito (Oscuro suave)",
+                desc: "Por defecto · Elegante y descansado para operar de noche.",
+                bg: "#22272E",
+                card: "#2B313B",
+                badge: "Por defecto",
+              },
+              {
+                id: "sand" as AppTheme,
+                title: "Arena (Claro cálido)",
+                desc: "Piedra suave y tarjetas marfil, sin blanco brillante.",
+                bg: "#EFECE6",
+                card: "#F9F7F3",
+                badge: "Modo claro",
+              },
+              {
+                id: "sage" as AppTheme,
+                title: "Salvia (Claro menta)",
+                desc: "Tono verde salvia nórdico con lectura nítida.",
+                bg: "#E6EDEA",
+                card: "#F4F8F6",
+                badge: "Modo claro",
+              },
+            ] as const
+          ).map((opt) => {
+            const active = theme === opt.id;
+            const meta = THEME_META[opt.id];
+            return (
+              <button
+                key={opt.id}
+                type="button"
+                onClick={() => setTheme(opt.id)}
+                className={`flex flex-col rounded-xl border p-3.5 text-left transition ${
+                  active
+                    ? "border-amber-500 bg-amber-500/10 ring-1 ring-amber-500/40"
+                    : "surface-subtle hover:border-amber-500/40"
+                }`}
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <span
+                      className="flex h-6 w-6 items-center justify-center rounded-lg border border-black/15 shadow-sm"
+                      style={{ backgroundColor: opt.bg }}
+                    >
+                      <span
+                        className="h-3 w-3 rounded-full border border-black/15"
+                        style={{ backgroundColor: opt.card }}
+                      />
+                    </span>
+                    <span className="text-xs font-bold text-main">{meta.label}</span>
+                  </div>
+                  <span
+                    className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                      active
+                        ? "bg-amber-400 text-zinc-950"
+                        : "bg-zinc-800/60 text-muted"
+                    }`}
+                  >
+                    {active ? "Activo" : opt.badge}
+                  </span>
+                </div>
+                <p className="mt-2 text-[11px] leading-relaxed text-muted">
+                  {opt.desc}
+                </p>
+              </button>
+            );
+          })}
+        </div>
+      </section>
 
       <form onSubmit={handleSave} className="space-y-6">
         {/* Bybit Account Integration Card */}

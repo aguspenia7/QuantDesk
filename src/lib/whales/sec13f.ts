@@ -36,6 +36,12 @@ export const TRACKED_SEC_WHALES: TrackedWhaleFund[] = [
     cikPadded: "0001536411",
     cikNum: "1536411",
   },
+  {
+    whaleId: "THIEL",
+    whaleName: "Peter Thiel (Thiel Macro)",
+    cikPadded: "0001562087",
+    cikNum: "1562087",
+  },
 ];
 
 const SEC_HEADERS = {
@@ -85,6 +91,12 @@ const ISSUER_TO_TICKER: Array<[RegExp, string]> = [
   [/ROKU/i, "ROKU"],
   [/ROBLOX/i, "RBLX"],
   [/MERCADOLIBRE/i, "MELI"],
+  [/PAMPA ENERGIA/i, "PAM"],
+  [/YPF SOCIEDAD|YPF S A/i, "YPF"],
+  [/GRUPO FINANCIERO GALICIA/i, "GGAL"],
+  [/VISTA ENERGY/i, "VIST"],
+  [/GLOBANT/i, "GLOB"],
+  [/DESPEGAR/i, "DESP"],
   [/COCA[\s-]*COLA/i, "KO"],
   [/ADVANCED MICRO/i, "AMD"],
   [/ALIBABA/i, "BABA"],
@@ -465,8 +477,8 @@ export async function fetchSec13FWhaleMoves(
     });
   }
 
-  // Keep only true whale moves >= $500,000 USD
-  const significantMoves = moves.filter((m) => m.usdValue >= 500_000);
+  // Keep only mega institutional moves >= $10,000,000 USD (zero small-ticket noise)
+  const significantMoves = moves.filter((m) => m.usdValue >= 10_000_000);
 
   // Prioritize options (CALL/PUT), NEW_POSITION, EXIT_POSITION, and largest USD moves
   significantMoves.sort((a, b) => {

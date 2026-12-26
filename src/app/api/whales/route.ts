@@ -17,8 +17,10 @@ export async function GET(req: NextRequest) {
   const limitParam = Number(params.get("limit") || 150);
   const take = Number.isFinite(limitParam) ? Math.min(250, Math.max(1, Math.floor(limitParam))) : 150;
 
+  const MIN_DISPLAY_WHALE_USD = 10_000_000;
+
   const where: Record<string, unknown> = {
-    usdValue: { gte: 500_000 },
+    usdValue: { gte: MIN_DISPLAY_WHALE_USD },
   };
   if (whaleId && whaleId !== "ALL") where.whaleId = whaleId;
   if (action && action !== "ALL") where.action = action;
@@ -42,7 +44,7 @@ export async function GET(req: NextRequest) {
       take: marketTab === "CEDEAR" ? 250 : take,
     }),
     prisma.whaleAlert.findMany({
-      where: { usdValue: { gte: 500_000 } },
+      where: { usdValue: { gte: MIN_DISPLAY_WHALE_USD } },
       select: {
         category: true,
         symbol: true,

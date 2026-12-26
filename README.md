@@ -8,7 +8,7 @@
 ![Prisma](https://img.shields.io/badge/Prisma-SQLite_%2F_PostgreSQL-2D3748?style=flat-square&logo=prisma)
 ![Vitest](https://img.shields.io/badge/Tests-Vitest-6E9F18?style=flat-square&logo=vitest&logoColor=white)
 
-Aplicación web full-stack de análisis financiero en tiempo real diseñada con estética dark mode moderna (**Carbón Obsidiana + Dorado Champán**). Monitorea **Criptomonedas, Acciones de EE. UU. y CEDEARs (Argentina)** usando fuentes 100% gratuitas, calcula indicadores técnicos propios, emite señales por confluencia, rastrea movimientos institucionales de grandes ballenas (≥ USD 500K), envía notificaciones a PC/Telegram y permite ejecutar órdenes selectivas en **Bybit Futuros (API V5)**.
+Aplicación web full-stack de análisis financiero en tiempo real diseñada con estética minimalista profesional (**Grafito oscuro suave** por defecto + temas claros **Arena** y **Salvia** configurables en Ajustes). Monitorea **Criptomonedas, Acciones de EE. UU. y CEDEARs (Argentina)** usando fuentes 100% gratuitas, calcula indicadores técnicos propios y Smart Money Concepts (**BOS, CHoCH, FVG, IFVG, Volume Profile, MACD, ADX**), emite señales de alta probabilidad (`≥ 82/100`), rastrea mega-ballenas institucionales (`≥ USD 10M`), envía notificaciones a PC/Telegram y permite ejecutar órdenes selectivas en **Bybit Futuros (API V5)**.
 
 ---
 
@@ -28,16 +28,18 @@ Aplicación web full-stack de análisis financiero en tiempo real diseñada con 
 - **Acciones USA (Yahoo Finance):** cotizaciones con caché TTL, failover entre nodos y agregación determinística de velas `1h → 4h`.
 - **CEDEARs Argentina:** valuación sintética en ARS en vivo combinando el subyacente de EE. UU., el **Dólar CCL** desde [DolarAPI](https://dolarapi.com) y una tabla editable de ratios BYMA en SQLite. Incluye alternador **USD Subyacente / Pesos (ARS)** directamente en el gráfico.
 
-### 2. Gráficos TradingView + Motor Cuantitativo Propio
+### 2. Gráficos TradingView + Motor Cuantitativo & Smart Money (SMC)
 - Implementado en TypeScript puro y cubierto con **tests unitarios en Vitest** (`src/lib/quant/`):
-  - **EMA 200** y **WMA 200**
-  - **RSI (14)** con suavizado exponencial de **Wilder (RMA)** en subpanel sincronizado
+  - **Tendencia:** `EMA 50`, `EMA 200` y `WMA 200`
+  - **Smart Money Concepts (`smc.ts`):** detección automática de **BOS** (*Break of Structure*), **CHoCH** (*Change of Character*), **FVG** (*Fair Value Gaps*), **IFVG** (*Inversion Fair Value Gaps*), **Liquidity Sweeps** y patrones institucionales de vela (Envolvente, Pin Bar/Martillo, Shooting Star, Morning/Evening Star)
+  - **Momentum y Fuerza:** **RSI (14)** de Wilder en subpanel sincronizado, **MACD (12, 26, 9)**, **ADX (14)** y volumen relativo institucional
   - **Volume Profile (VPVR):** histograma horizontal translúcido alineado al precio, **POC** (*Point of Control*), **VAH** / **VAL** (70% Value Area) y nodos HVN/LVN
   - **Soportes y Resistencias automáticos:** pivotes fractales + clustering adaptativo a la volatilidad (**ATR 14**)
-- Renderizado con **TradingView Lightweight Charts v5** multipanel, flechas marcadoras sobre las velas donde saltaron señales y proyección directa de **Entrada, Take Profit y Stop Loss**.
+- Renderizado con **TradingView Lightweight Charts v5** multipanel con adaptación en vivo al tema visual (**Grafito / Arena / Salvia**), flechas marcadoras sobre las velas donde saltaron señales y proyección directa de **Entrada, Take Profit y Stop Loss**.
 
-### 3. Motor de Señales por Confluencia & Tasa de Aciertos
-- Sistema de puntuación **0 a 100** evaluado sobre **velas cerradas** (evita señales falsas intravela) combinando 5 pilares: Tendencia EMA/WMA 200, Soportes/Resistencias, Volume Profile, Momentum RSI y Acción del Precio.
+### 3. Motor de Señales de Alta Probabilidad (≥ 82/100) & Tasa de Aciertos
+- Sistema de puntuación **0 a 100** evaluado sobre **velas cerradas** (evita señales falsas intravela) combinando **6 pilares independientes** con filtros duros anti-sobreextensión, anti-chop (`ADX < 15`) y anti-contratendencia sin reversión SMC confirmada.
+- **Stop Loss estructural** protegido detrás de swings/soportes con respiro ATR y **Take Profit realista** ajustado a la liquidez cercana para maximizar la tasa de aciertos.
 - **Exclusividad direccional** por `(activo, temporalidad)` para impedir señales opuestas simultáneas.
 - **Worker automático en segundo plano** (`src/instrumentation.ts`): escanea mercados periódicamente y monitorea todas las señales `ACTIVE` contra su `TP` y `SL` para calcular automáticamente el **Win Rate global**, **Profit Factor** y desempeño por mercado.
 
@@ -45,9 +47,9 @@ Aplicación web full-stack de análisis financiero en tiempo real diseñada con 
 - Integración firmada con **HMAC-SHA256** (`src/lib/bybit/client.ts`) compatible con **Mainnet** y **Testnet (Demo)**.
 - El usuario elige manualmente **solo la alerta que desea seguir**, selecciona entre presets rápidos de margen y apalancamiento (ej. `x25 · $0.30 USD`, `x10 · $1.00 USD`, etc. o personalizado), visualiza ganancia/riesgo estimado y validación contra mínimos del contrato, y abre la orden Market con **TP y SL adjuntos**.
 
-### 5. Tracker de Grandes Ballenas (≥ USD 500.000)
-- **Fondos Institucionales (SEC EDGAR Form 13F-HR XML):** compara trimestres oficiales de **Cathie Wood (ARK Invest)**, **Warren Buffett (Berkshire Hathaway)**, **Michael Burry (Scion)**, **Bill Ackman (Pershing Square)** y **Stanley Druckenmiller (Duquesne)** para detectar incorporaciones, salidas totales, aumentos/reducciones y **opciones CALL / PUT**.
-- **Ballenas Crypto (Spot & Futuros):** detecta únicamente ejecuciones reales ≥ USD 500K en **Binance Spot**, **Binance Futuros** y **Bybit Futuros** (sin ruido de transferencias entre wallets).
+### 5. Tracker de Mega-Ballenas Institucionales (≥ USD 10.000.000)
+- **Fondos Institucionales (SEC EDGAR Form 13F-HR XML):** compara trimestres oficiales de **Cathie Wood (ARK Invest)**, **Warren Buffett (Berkshire Hathaway)**, **Michael Burry (Scion)**, **Bill Ackman (Pershing Square)**, **Stanley Druckenmiller (Duquesne)** y **Peter Thiel (Thiel Macro)** para detectar incorporaciones, salidas totales, aumentos/reducciones y **opciones CALL / PUT** de al menos **USD 10M**.
+- **Mega-Ballenas Crypto (Spot & Futuros):** filtra únicamente ejecuciones institucionales **≥ USD 10M** en **Binance Spot**, **Binance Futuros** y **Bybit Futuros** (cero spam de órdenes chicas ni transferencias entre wallets).
 - Separación por pestañas (**Crypto · Acciones USA · CEDEARs**) y apartado dedicado **Portafolios de cada Ballena** con composición completa.
 
 ### 6. Notificaciones Persistentes (PC + Telegram)

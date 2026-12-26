@@ -245,7 +245,7 @@ export function WhalesClient() {
             Ballenas & Institucionales
           </h1>
           <p className="text-xs text-zinc-400">
-            Solo grandes ballenas (<b className="text-amber-300">&ge; $500.000 USD</b>): fondos SEC 13F (Cathie Wood, Warren Buffett, Michael Burry, Bill Ackman, Druckenmiller), Calls/Puts y barridas Crypto.
+            Solo verdaderas mega-ballenas (<b className="text-amber-300">&ge; $10M USD en Crypto, Acciones USA y CEDEARs</b>): Cathie Wood, Warren Buffett, Michael Burry, Bill Ackman, Druckenmiller, Peter Thiel y barridas institucionales masivas.
           </p>
         </div>
 
@@ -400,9 +400,10 @@ export function WhalesClient() {
                 <option value="SCION">Michael Burry (Scion)</option>
                 <option value="PERSHING">Bill Ackman (Pershing)</option>
                 <option value="DUQUESNE">Stanley Druckenmiller</option>
-                <option value="BINANCE_SPOT">Ballenas Spot (Binance)</option>
-                <option value="BINANCE_FUTURES">Ballenas Futuros (Binance)</option>
-                <option value="BYBIT_FUTURES">Ballenas Futuros (Bybit)</option>
+                <option value="THIEL">Peter Thiel (Thiel Macro)</option>
+                <option value="BINANCE_SPOT">Ballenas Spot (Binance $10M+)</option>
+                <option value="BINANCE_FUTURES">Ballenas Futuros (Binance $10M+)</option>
+                <option value="BYBIT_FUTURES">Ballenas Futuros (Bybit $10M+)</option>
               </select>
 
               <select

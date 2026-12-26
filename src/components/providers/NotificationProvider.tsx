@@ -278,7 +278,9 @@ export function NotificationProvider({ children }: { children: React.ReactNode }
       const whaleRes = await fetch("/api/whales?limit=10", { cache: "no-store" });
       if (whaleRes.ok) {
         const wData = await whaleRes.json();
-        const whales = (wData?.alerts ?? []) as WhaleEventPayload[];
+        const whales = ((wData?.alerts ?? []) as WhaleEventPayload[]).filter(
+          (w) => Number(w.usdValue) >= 10_000_000,
+        );
         for (const w of whales) {
           items.push(buildWhaleItem(w));
         }
@@ -407,6 +409,10 @@ export function NotificationProvider({ children }: { children: React.ReactNode }
             dispatchNativeAlert(item.title, item.subtitle, item.variant);
             setLastEventSeq((n) => n + 1);
           } else if (parsed.kind === "whale_alert") {
+            // Hard client-side guard: only true mega-whales >= $10M USD can notify or appear
+            if (!Number.isFinite(parsed.data.usdValue) || parsed.data.usdValue < 10_000_000) {
+              return;
+            }
             const item = buildWhaleItem(parsed.data);
             setHistory((prev) =>
               [item, ...prev.filter((x) => x.id !== item.id)].slice(0, 40),
@@ -556,58 +562,72 @@ export function NotificationProvider({ children }: { children: React.ReactNode }
       {/* Floating Terminal Toast Stack */}
       {toasts.length > 0 && (
         <div className="fixed bottom-4 right-4 z-50 flex w-full max-w-sm flex-col gap-2">
-          {toasts.map((toast) => (
-            <div
-              key={toast.id}
-              className={`flex items-start gap-3 rounded-xl border p-3.5 shadow-2xl backdrop-blur-md ${
-                toast.variant === "bull" || toast.variant === "won"
-                  ? "border-emerald-500/40 bg-[#0D1A17]/95 text-emerald-100"
-                  : toast.variant === "bear" || toast.variant === "lost"
-                    ? "border-rose-500/40 bg-[#1C1015]/95 text-rose-100"
-                    : "border-amber-500/40 bg-[#18181B]/95 text-amber-100"
-              }`}
-            >
-              <div className="mt-0.5 shrink-0">
-                {toast.variant === "won" ? (
-                  <CheckCircle2 className="h-4 w-4 text-emerald-400" />
-                ) : toast.variant === "lost" ? (
-                  <XCircle className="h-4 w-4 text-rose-400" />
-                ) : toast.variant === "bull" ? (
-                  <TrendingUp className="h-4 w-4 text-emerald-400" />
-                ) : toast.variant === "bear" ? (
-                  <TrendingDown className="h-4 w-4 text-rose-400" />
-                ) : (
-                  <Bell className="h-4 w-4 text-amber-400" />
-                )}
-              </div>
-              <div className="min-w-0 flex-1">
-                <div className="text-xs font-bold">{toast.title}</div>
-                <div className="mt-0.5 font-mono text-[11px] opacity-85">{toast.subtitle}</div>
-                {(toast.symbol || toast.href) && (
-                  <Link
-                    href={
-                      toast.href ||
-                      `/markets?symbol=${encodeURIComponent(toast.symbol || "")}${
-                        toast.timeframe ? `&timeframe=${encodeURIComponent(toast.timeframe)}` : ""
-                      }`
-                    }
-                    onClick={() => setToasts((prev) => prev.filter((t) => t.id !== toast.id))}
-                    className="mt-1.5 inline-block font-mono text-[10px] font-semibold underline opacity-90 hover:opacity-100"
-                  >
-                    {toast.href === "/whales"
-                      ? "Ver en Tracker de Ballenas →"
-                      : `Abrir gráfico (${toast.timeframe || "1h"}) →`}
-                  </Link>
-                )}
-              </div>
-              <button
-                onClick={() => setToasts((prev) => prev.filter((t) => t.id !== toast.id))}
-                className="rounded p-0.5 opacity-60 hover:opacity-100"
+          {toasts.map((toast) => {
+            const isPositive = toast.variant === "bull" || toast.variant === "won";
+            const isNegative = toast.variant === "bear" || toast.variant === "lost";
+            return (
+              <div
+                key={toast.id}
+                className="flex items-start gap-3 rounded-xl border border-l-4 p-3.5 shadow-xl backdrop-blur-md"
+                style={{
+                  backgroundColor: "var(--bg-card)",
+                  borderColor: "var(--border-main)",
+                  borderLeftColor: isPositive
+                    ? "#059669"
+                    : isNegative
+                      ? "#E11D48"
+                      : "#D97706",
+                  color: "var(--text-main)",
+                }}
               >
-                <X className="h-3.5 w-3.5" />
-              </button>
-            </div>
-          ))}
+                <div className="mt-0.5 shrink-0">
+                  {toast.variant === "won" ? (
+                    <CheckCircle2 className="h-4 w-4 text-emerald-500" />
+                  ) : toast.variant === "lost" ? (
+                    <XCircle className="h-4 w-4 text-rose-500" />
+                  ) : toast.variant === "bull" ? (
+                    <TrendingUp className="h-4 w-4 text-emerald-500" />
+                  ) : toast.variant === "bear" ? (
+                    <TrendingDown className="h-4 w-4 text-rose-500" />
+                  ) : (
+                    <Bell className="h-4 w-4 text-amber-500" />
+                  )}
+                </div>
+                <div className="min-w-0 flex-1">
+                  <div className="text-xs font-bold">{toast.title}</div>
+                  <div
+                    className="mt-0.5 font-mono text-[11px]"
+                    style={{ color: "var(--text-body)" }}
+                  >
+                    {toast.subtitle}
+                  </div>
+                  {(toast.symbol || toast.href) && (
+                    <Link
+                      href={
+                        toast.href ||
+                        `/markets?symbol=${encodeURIComponent(toast.symbol || "")}${
+                          toast.timeframe ? `&timeframe=${encodeURIComponent(toast.timeframe)}` : ""
+                        }`
+                      }
+                      onClick={() => setToasts((prev) => prev.filter((t) => t.id !== toast.id))}
+                      className="mt-1.5 inline-block font-mono text-[11px] font-semibold underline"
+                      style={{ color: "var(--accent-soft-text)" }}
+                    >
+                      {toast.href === "/whales"
+                        ? "Ver en Tracker de Ballenas →"
+                        : `Abrir gráfico (${toast.timeframe || "1h"}) →`}
+                    </Link>
+                  )}
+                </div>
+                <button
+                  onClick={() => setToasts((prev) => prev.filter((t) => t.id !== toast.id))}
+                  className="rounded p-0.5 opacity-60 hover:opacity-100"
+                >
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              </div>
+            );
+          })}
         </div>
       )}
     </NotificationContext.Provider>
