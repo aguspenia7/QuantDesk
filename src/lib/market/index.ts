@@ -1,17 +1,39 @@
 import { ensureSqliteWal, prisma } from "@/lib/db";
 import { AssetQuote, MarketPricesResponse, MarketType } from "@/lib/types";
 import { fetchBinanceTickers } from "./binance";
+import { TtlCache } from "./cache";
 import { calculateCedearPriceArs } from "./cedears";
 import { getCclRate } from "./dolarapi";
 import { fetchYahooQuotes } from "./yahoo";
 
+interface CachedDbAsset {
+  id: string;
+  symbol: string;
+  displayName: string;
+  market: string;
+  baseSymbol: string | null;
+  cedearRatio: number | null;
+  currency: string;
+  isActive: boolean;
+  isWatchlist: boolean;
+  lastPrice: number | null;
+  priceChange24h: number | null;
+  lastUpdatedAt: Date | null;
+}
+
+const assetListCache = new TtlCache<CachedDbAsset[]>("db-watchlist-assets", 20_000);
+
 export async function getLiveMarketSnapshot(): Promise<MarketPricesResponse> {
   await ensureSqliteWal();
 
-  const dbAssets = await prisma.asset.findMany({
-    where: { isWatchlist: true },
-    orderBy: [{ market: "asc" }, { symbol: "asc" }],
-  });
+  let dbAssets = assetListCache.get("watchlist");
+  if (!dbAssets) {
+    dbAssets = await prisma.asset.findMany({
+      where: { isWatchlist: true },
+      orderBy: [{ market: "asc" }, { symbol: "asc" }],
+    });
+    assetListCache.set("watchlist", dbAssets);
+  }
 
   const cryptoSymbols = dbAssets
     .filter((a) => a.market === "CRYPTO")
@@ -48,31 +70,12 @@ export async function getLiveMarketSnapshot(): Promise<MarketPricesResponse> {
   };
 
   const nowIso = new Date().toISOString();
-  const dbUpdates: Promise<unknown>[] = [];
 
   const assets: AssetQuote[] = dbAssets.map((asset) => {
     const market = asset.market as MarketType;
 
     if (market === "CRYPTO") {
       const q = binanceMap[asset.symbol];
-      const price = q ? q.price : asset.lastPrice;
-      const change24h = q ? q.change24h : asset.priceChange24h;
-
-      if (q) {
-        dbUpdates.push(
-          prisma.asset
-            .update({
-              where: { id: asset.id },
-              data: {
-                lastPrice: q.price,
-                priceChange24h: q.change24h,
-                lastUpdatedAt: new Date(),
-              },
-            })
-            .catch(() => {}),
-        );
-      }
-
       return {
         id: asset.id,
         symbol: asset.symbol,
@@ -83,8 +86,8 @@ export async function getLiveMarketSnapshot(): Promise<MarketPricesResponse> {
         currency: "USDT",
         isActive: asset.isActive,
         isWatchlist: asset.isWatchlist,
-        price,
-        change24h,
+        price: q ? q.price : asset.lastPrice,
+        change24h: q ? q.change24h : asset.priceChange24h,
         high24h: q?.high24h ?? null,
         low24h: q?.low24h ?? null,
         volume24h: q?.volume24h ?? null,
@@ -94,24 +97,6 @@ export async function getLiveMarketSnapshot(): Promise<MarketPricesResponse> {
 
     if (market === "USA") {
       const q = yahooMap[asset.symbol];
-      const price = q ? q.price : asset.lastPrice;
-      const change24h = q ? q.change24h : asset.priceChange24h;
-
-      if (q) {
-        dbUpdates.push(
-          prisma.asset
-            .update({
-              where: { id: asset.id },
-              data: {
-                lastPrice: q.price,
-                priceChange24h: q.change24h,
-                lastUpdatedAt: new Date(),
-              },
-            })
-            .catch(() => {}),
-        );
-      }
-
       return {
         id: asset.id,
         symbol: asset.symbol,
@@ -122,8 +107,8 @@ export async function getLiveMarketSnapshot(): Promise<MarketPricesResponse> {
         currency: "USD",
         isActive: asset.isActive,
         isWatchlist: asset.isWatchlist,
-        price,
-        change24h,
+        price: q ? q.price : asset.lastPrice,
+        change24h: q ? q.change24h : asset.priceChange24h,
         marketState: q?.marketState ?? null,
         high24h: q?.high24h ?? null,
         low24h: q?.low24h ?? null,
@@ -141,18 +126,6 @@ export async function getLiveMarketSnapshot(): Promise<MarketPricesResponse> {
     let estimatedArs: number | null = asset.lastPrice;
     if (underlying && cclVenta) {
       estimatedArs = calculateCedearPriceArs(underlying.price, cclVenta, ratio);
-      dbUpdates.push(
-        prisma.asset
-          .update({
-            where: { id: asset.id },
-            data: {
-              lastPrice: estimatedArs,
-              priceChange24h: underlying.change24h,
-              lastUpdatedAt: new Date(),
-            },
-          })
-          .catch(() => {}),
-      );
     }
 
     return {
@@ -172,9 +145,6 @@ export async function getLiveMarketSnapshot(): Promise<MarketPricesResponse> {
       updatedAt: underlying?.updatedAt ?? asset.lastUpdatedAt?.toISOString() ?? null,
     };
   });
-
-  // Fire-and-forget cache persistence into SQLite
-  void Promise.allSettled(dbUpdates);
 
   return {
     ccl,

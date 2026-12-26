@@ -48,21 +48,23 @@ export async function getCclRate(forceRefresh = false): Promise<CclQuote | null>
 
     cclCache.set("ccl", quote);
 
-    // Persist last known CCL in AppConfig for offline resilience
-    prisma.appConfig
-      .upsert({
-        where: { id: "default" },
-        update: {
-          lastCclRate: venta,
-          lastCclUpdatedAt: new Date(),
-        },
-        create: {
-          id: "default",
-          lastCclRate: venta,
-          lastCclUpdatedAt: new Date(),
-        },
-      })
-      .catch(() => {});
+    // Persist last known CCL in SQLite locally; skip redundant DB writes on serverless Vercel
+    if (process.env.VERCEL !== "1") {
+      prisma.appConfig
+        .upsert({
+          where: { id: "default" },
+          update: {
+            lastCclRate: venta,
+            lastCclUpdatedAt: new Date(),
+          },
+          create: {
+            id: "default",
+            lastCclRate: venta,
+            lastCclUpdatedAt: new Date(),
+          },
+        })
+        .catch(() => {});
+    }
 
     return quote;
   } catch {

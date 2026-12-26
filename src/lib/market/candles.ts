@@ -2,9 +2,22 @@ import { ensureSqliteWal, prisma } from "@/lib/db";
 import { computeTechnicalAnalysis, TechnicalAnalysisResult } from "@/lib/quant";
 import { Candle, MarketType, Timeframe } from "@/lib/types";
 import { fetchBinanceCandles } from "./binance";
+import { TtlCache } from "./cache";
 import { convertCandlesToCedearArs } from "./cedears";
 import { getCclRate } from "./dolarapi";
 import { fetchYahooCandles } from "./yahoo";
+
+interface CachedAssetMeta {
+  id: string;
+  symbol: string;
+  displayName: string;
+  market: string;
+  baseSymbol: string | null;
+  cedearRatio: number | null;
+  currency: string;
+}
+
+const assetMetaCache = new TtlCache<CachedAssetMeta>("db-asset-meta", 60_000);
 
 export interface MarketCandlesPayload {
   asset: {
@@ -33,12 +46,25 @@ export async function getMarketCandlesWithAnalysis(
   await ensureSqliteWal();
   const cleanSymbol = symbol.trim().toUpperCase();
 
-  const dbAsset = await prisma.asset.findUnique({
-    where: { symbol: cleanSymbol },
-  });
-
+  let dbAsset = assetMetaCache.get(cleanSymbol);
   if (!dbAsset) {
-    throw new Error(`Activo ${cleanSymbol} no encontrado`);
+    const found = await prisma.asset.findUnique({
+      where: { symbol: cleanSymbol },
+      select: {
+        id: true,
+        symbol: true,
+        displayName: true,
+        market: true,
+        baseSymbol: true,
+        cedearRatio: true,
+        currency: true,
+      },
+    });
+    if (!found) {
+      throw new Error(`Activo ${cleanSymbol} no encontrado`);
+    }
+    dbAsset = found;
+    assetMetaCache.set(cleanSymbol, dbAsset);
   }
 
   const market = dbAsset.market as MarketType;
