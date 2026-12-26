@@ -32,10 +32,26 @@ export interface WhaleEventPayload {
   occurredAt: string;
 }
 
+export interface NewsEventPayload {
+  id: string;
+  market: string;
+  symbol: string;
+  assetLabel: string;
+  shortHeadline: string;
+  originalTitle: string;
+  source: string;
+  url: string;
+  impact: "CRITICAL" | "HIGH" | "NORMAL";
+  sentiment: "BULLISH" | "BEARISH" | "NEUTRAL";
+  eventTag: string | null;
+  publishedAt: string;
+}
+
 export type TerminalEvent =
   | { kind: "signal_created"; data: SignalEventPayload }
   | { kind: "signal_closed"; data: SignalEventPayload }
   | { kind: "whale_alert"; data: WhaleEventPayload }
+  | { kind: "news_alert"; data: NewsEventPayload }
   | { kind: "engine_status"; data: { lastScanAt?: string; lastTrackAt?: string; createdCount?: number; closedCount?: number } };
 
 const globalBus = globalThis as unknown as {

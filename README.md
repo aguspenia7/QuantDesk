@@ -36,8 +36,10 @@ Aplicación web full-stack de análisis financiero en tiempo real diseñada con 
 | :---: | :---: |
 | ![Tracker de Ballenas — QuantDesk](docs/screenshots/whales-feed.png) | ![Portafolios de Ballenas — QuantDesk](docs/screenshots/whales-portfolios.png) |
 
-### Mis Operaciones & Cuenta Bybit en Vivo (Saldo · Margen · PyG desde Entrada · Cierre 1-Clic)
-![Mis Operaciones y Cuenta Bybit — QuantDesk](docs/screenshots/my-trades.png)
+### Mis Operaciones Bybit en Vivo · Noticias de Mercado (Breaking Wire)
+| Mis Operaciones & Cuenta Bybit (Saldo · PyG desde Entrada) | Noticias en Vivo en Español (Crypto · USA · CEDEARs) |
+| :---: | :---: |
+| ![Mis Operaciones y Cuenta Bybit — QuantDesk](docs/screenshots/my-trades.png) | ![Noticias de Mercado en Vivo — QuantDesk](docs/screenshots/news-wire.png) |
 
 ---
 
@@ -73,7 +75,12 @@ Aplicación web full-stack de análisis financiero en tiempo real diseñada con 
 - **Mega-Ballenas Crypto (Spot & Futuros):** filtra únicamente ejecuciones institucionales **≥ USD 10M** en **Binance Spot**, **Binance Futuros** y **Bybit Futuros** (cero spam de órdenes chicas ni transferencias entre wallets).
 - Separación por pestañas (**Crypto · Acciones USA · CEDEARs**) y apartado dedicado **Portafolios de cada Ballena** con composición completa.
 
-### 6. Notificaciones Persistentes (PC + Telegram)
+### 6. Noticias de Mercado en Vivo (Breaking Wire en Español)
+- Feed especializado en **Crypto, Acciones USA y CEDEARs** combinando fuentes RSS en español (Google News Finanzas, Cointelegraph ES) y fuentes internacionales (Yahoo Finance, CryptoCompare) traducidas automáticamente al español con titulares completos.
+- Clasificación automática por **activo, impacto (`CRÍTICA` / `ALTO IMPACTO`) y sesgo (`↑ ALCISTA` / `↓ BAJISTA`)** para eventos críticos (renuncias de CEOs, balances, aprobación de ETFs, hackeos, decisiones de la FED).
+- **Notificaciones Breaking News separadas en el costado izquierdo** con resúmenes ultra-cortos (ej. `NVDA: Renuncia CEO Jensen Huang`) para distinguirlas al instante de las señales de trading y ballenas.
+
+### 7. Notificaciones Persistentes (PC + Telegram)
 - **Server-Sent Events (SSE):** alertas en tiempo real con **Web Notifications API**, sonido sintetizado (**Web Audio API**) y **Centro de Notificaciones** persistente en la barra superior (con filtro anti-ráfaga al iniciar sesión).
 - **Telegram Bot API:** alertas formateadas en HTML con configuración y botón de prueba desde `/settings`.
 

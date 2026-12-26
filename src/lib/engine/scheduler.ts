@@ -1,4 +1,5 @@
 import { prisma } from "@/lib/db";
+import { syncMarketNews } from "@/lib/news";
 import { syncWhaleTrackers } from "@/lib/whales";
 import { scanMarketsForSignals } from "./scanner";
 import { trackActiveSignals } from "./tracker";
@@ -8,13 +9,16 @@ interface SchedulerState {
   isScanning: boolean;
   isTracking: boolean;
   isSyncingWhales: boolean;
+  isSyncingNews: boolean;
   lastScanAt: string | null;
   lastTrackAt: string | null;
   lastWhaleSyncAt: string | null;
+  lastNewsSyncAt: string | null;
   scanTimer: ReturnType<typeof setTimeout> | null;
   trackTimer: ReturnType<typeof setTimeout> | null;
   cryptoWhaleTimer: ReturnType<typeof setTimeout> | null;
   instWhaleTimer: ReturnType<typeof setTimeout> | null;
+  newsTimer: ReturnType<typeof setTimeout> | null;
 }
 
 const globalScheduler = globalThis as unknown as {
@@ -28,13 +32,16 @@ function getState(): SchedulerState {
       isScanning: false,
       isTracking: false,
       isSyncingWhales: false,
+      isSyncingNews: false,
       lastScanAt: null,
       lastTrackAt: null,
       lastWhaleSyncAt: null,
+      lastNewsSyncAt: null,
       scanTimer: null,
       trackTimer: null,
       cryptoWhaleTimer: null,
       instWhaleTimer: null,
+      newsTimer: null,
     };
   }
   return globalScheduler.__quantScheduler;
@@ -147,9 +154,30 @@ export function startBackgroundEngine(): void {
     }
   };
 
+  let firstNewsCycle = true;
+  const runNewsLoop = async () => {
+    try {
+      if (!state.isSyncingNews) {
+        state.isSyncingNews = true;
+        try {
+          const res = await syncMarketNews({ notify: !firstNewsCycle });
+          firstNewsCycle = false;
+          state.lastNewsSyncAt = res.syncedAt;
+        } finally {
+          state.isSyncingNews = false;
+        }
+      }
+    } catch {
+      // Resilient background loop
+    } finally {
+      state.newsTimer = setTimeout(runNewsLoop, 120_000); // Every 2 min
+    }
+  };
+
   // Delay initial boot ticks slightly so Next.js finishes startup cleanly
   state.trackTimer = setTimeout(runTrackerLoop, 12_000);
   state.scanTimer = setTimeout(runScannerLoop, 25_000);
   state.cryptoWhaleTimer = setTimeout(runCryptoWhalesLoop, 40_000);
   state.instWhaleTimer = setTimeout(runInstWhalesLoop, 55_000);
+  state.newsTimer = setTimeout(runNewsLoop, 30_000);
 }

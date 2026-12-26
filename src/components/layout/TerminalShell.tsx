@@ -14,6 +14,7 @@ import {
   DollarSign,
   Landmark,
   LayoutDashboard,
+  Newspaper,
   Radio,
   RefreshCw,
   Settings,
@@ -34,6 +35,7 @@ const NAV_ITEMS = [
   { href: "/markets", label: "Gráficos", icon: BarChart3, badge: "LIVE" },
   { href: "/signals", label: "Señales", icon: Bell, badge: null },
   { href: "/trades", label: "Mis Operaciones", icon: Wallet, badge: "BYBIT" },
+  { href: "/news", label: "Noticias", icon: Newspaper, badge: "WIRE" },
   { href: "/whales", label: "Ballenas", icon: Landmark, badge: "13F" },
   { href: "/settings", label: "Ajustes", icon: Settings, badge: null },
 ] as const;

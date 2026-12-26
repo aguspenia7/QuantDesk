@@ -172,3 +172,24 @@ model WhalePortfolioHolding {
   @@unique([whaleId, cusip, instrument])
   @@index([whaleId, weight])
 }
+
+model NewsAlert {
+  id            String   @id @default(cuid())
+  externalKey   String   @unique
+  market        String   // "CRYPTO" | "USA" | "MACRO"
+  symbol        String   // "NVDA" | "BTCUSDT" | "TSLA" | "MACRO"
+  assetLabel    String   // "Nvidia" | "Bitcoin" | "Mercado USA"
+  shortHeadline String   // Concise breaking summary e.g. "NVDA: Renuncia CEO Jensen Huang"
+  originalTitle String
+  source        String
+  url           String
+  impact        String   // "CRITICAL" | "HIGH" | "NORMAL"
+  sentiment     String   // "BULLISH" | "BEARISH" | "NEUTRAL"
+  eventTag      String?  // "CEO" | "EARNINGS" | "REGULATION" | "HACK" | "ETF" | "MACRO" | "PRODUCT"
+  publishedAt   DateTime
+  createdAt     DateTime @default(now())
+
+  @@index([publishedAt])
+  @@index([market, publishedAt])
+  @@index([impact, publishedAt])
+}

@@ -10,8 +10,13 @@ import React, {
   useState,
 } from "react";
 import Link from "next/link";
-import { Bell, CheckCircle2, TrendingDown, TrendingUp, X, XCircle } from "lucide-react";
-import { SignalEventPayload, TerminalEvent, WhaleEventPayload } from "@/lib/engine/event-bus";
+import { Bell, CheckCircle2, Newspaper, TrendingDown, TrendingUp, X, XCircle } from "lucide-react";
+import {
+  NewsEventPayload,
+  SignalEventPayload,
+  TerminalEvent,
+  WhaleEventPayload,
+} from "@/lib/engine/event-bus";
 import { formatPrice } from "@/lib/format";
 
 const READ_STORAGE_KEY = "quant_terminal_read_alerts_v1";
@@ -51,6 +56,17 @@ interface ToastItem {
   variant: "bull" | "bear" | "won" | "lost" | "info";
 }
 
+export interface NewsToastItem {
+  id: string;
+  symbol: string;
+  shortHeadline: string;
+  source: string;
+  impact: "CRITICAL" | "HIGH" | "NORMAL";
+  sentiment: "BULLISH" | "BEARISH" | "NEUTRAL";
+  eventTag: string | null;
+  url?: string;
+}
+
 interface NotificationContextValue {
   permission: NotificationPermission | "unsupported";
   browserNotifEnabled: boolean;
@@ -65,6 +81,7 @@ interface NotificationContextValue {
   refreshHistory: () => Promise<void>;
   requestBrowserPermission: () => Promise<NotificationPermission | "unsupported">;
   triggerTestDesktopAlert: () => void;
+  triggerNewsToastPreview: (item: Omit<NewsToastItem, "id">) => void;
   refreshPrefs: () => Promise<void>;
 }
 
@@ -209,6 +226,7 @@ export function NotificationProvider({ children }: { children: React.ReactNode }
   const [isDemoSession, setIsDemoSession] = useState(false);
   const [lastEventSeq, setLastEventSeq] = useState(0);
   const [toasts, setToasts] = useState<ToastItem[]>([]);
+  const [newsToasts, setNewsToasts] = useState<NewsToastItem[]>([]);
   const [history, setHistory] = useState<AlertHistoryItem[]>([]);
   const [readIds, setReadIds] = useState<Set<string>>(new Set());
 
@@ -313,6 +331,14 @@ export function NotificationProvider({ children }: { children: React.ReactNode }
     setTimeout(() => {
       setToasts((prev) => prev.filter((t) => t.id !== id));
     }, 12_000);
+  }, []);
+
+  const pushNewsToast = useCallback((item: Omit<NewsToastItem, "id">) => {
+    const id = `news-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+    setNewsToasts((prev) => [{ ...item, id }, ...prev].slice(0, 3));
+    setTimeout(() => {
+      setNewsToasts((prev) => prev.filter((t) => t.id !== id));
+    }, 14_000);
   }, []);
 
   const dispatchNativeAlert = useCallback(
@@ -430,6 +456,24 @@ export function NotificationProvider({ children }: { children: React.ReactNode }
               dispatchNativeAlert(item.title, item.subtitle, item.variant, item.timestamp);
             }
             setLastEventSeq((n) => n + 1);
+          } else if (parsed.kind === "news_alert") {
+            const n = parsed.data as NewsEventPayload;
+            pushNewsToast({
+              symbol: n.symbol,
+              shortHeadline: n.shortHeadline,
+              source: n.source,
+              impact: n.impact,
+              sentiment: n.sentiment,
+              eventTag: n.eventTag,
+              url: n.url,
+            });
+            dispatchNativeAlert(
+              `Noticias · ${n.shortHeadline}`,
+              `${n.source} · ${n.sentiment === "BEARISH" ? "Impacto bajista" : n.sentiment === "BULLISH" ? "Impacto alcista" : "Breaking"}`,
+              n.sentiment === "BEARISH" ? "bear" : n.sentiment === "BULLISH" ? "bull" : "info",
+              n.publishedAt,
+            );
+            setLastEventSeq((seq) => seq + 1);
           } else if (parsed.kind === "engine_status") {
             if ((parsed.data.createdCount ?? 0) > 0 || (parsed.data.closedCount ?? 0) > 0) {
               setLastEventSeq((n) => n + 1);
@@ -456,7 +500,7 @@ export function NotificationProvider({ children }: { children: React.ReactNode }
       if (reconnectTimer) clearTimeout(reconnectTimer);
       es?.close();
     };
-  }, [dispatchNativeAlert, pushToast, refreshHistory, isDemoSession]);
+  }, [dispatchNativeAlert, pushNewsToast, pushToast, refreshHistory, isDemoSession]);
 
   const markRead = useCallback(
     (alertId: string) => {
@@ -520,6 +564,22 @@ export function NotificationProvider({ children }: { children: React.ReactNode }
     }
   }, [pushToast]);
 
+  const triggerNewsToastPreview = useCallback(
+    (item: Omit<NewsToastItem, "id">) => {
+      pushNewsToast(item);
+      if (prefsRef.current.soundEnabled) {
+        playSynthTone(
+          item.sentiment === "BEARISH"
+            ? "bear"
+            : item.sentiment === "BULLISH"
+              ? "bull"
+              : "info",
+        );
+      }
+    },
+    [pushNewsToast],
+  );
+
   const value = useMemo<NotificationContextValue>(
     () => ({
       permission,
@@ -535,6 +595,7 @@ export function NotificationProvider({ children }: { children: React.ReactNode }
       refreshHistory,
       requestBrowserPermission,
       triggerTestDesktopAlert,
+      triggerNewsToastPreview,
       refreshPrefs,
     }),
     [
@@ -551,6 +612,7 @@ export function NotificationProvider({ children }: { children: React.ReactNode }
       refreshHistory,
       requestBrowserPermission,
       triggerTestDesktopAlert,
+      triggerNewsToastPreview,
       refreshPrefs,
     ],
   );
@@ -559,7 +621,95 @@ export function NotificationProvider({ children }: { children: React.ReactNode }
     <NotificationContext.Provider value={value}>
       {children}
 
-      {/* Floating Terminal Toast Stack */}
+      {/* LEFT-SIDE Breaking News Compact Stack (separate from right-side signals/whales) */}
+      {newsToasts.length > 0 && (
+        <div className="fixed bottom-4 left-4 z-50 flex w-[calc(100vw-2rem)] max-w-[340px] flex-col gap-2 sm:left-[244px]">
+          {newsToasts.map((n) => {
+            const isBear = n.sentiment === "BEARISH";
+            const isBull = n.sentiment === "BULLISH";
+            return (
+              <div
+                key={n.id}
+                className="rounded-xl border border-l-4 px-3.5 py-2.5 shadow-2xl backdrop-blur-md"
+                style={{
+                  backgroundColor: "var(--bg-card)",
+                  borderColor: "var(--border-main)",
+                  borderLeftColor: isBear ? "#E11D48" : isBull ? "#059669" : "#F59E0B",
+                  color: "var(--text-main)",
+                }}
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-1.5">
+                    <Newspaper className="h-3.5 w-3.5 text-amber-400" />
+                    <span className="font-mono text-[10px] font-bold uppercase tracking-wider text-amber-400">
+                      {n.impact === "CRITICAL" ? "URGENTE" : "NOTICIA"}
+                    </span>
+                    {n.eventTag && (
+                      <span
+                        className="rounded px-1.5 py-0.5 font-mono text-[9px] font-bold uppercase"
+                        style={{
+                          backgroundColor: "var(--bg-subtle)",
+                          color: "var(--text-muted)",
+                        }}
+                      >
+                        {n.eventTag}
+                      </span>
+                    )}
+                    <span
+                      className={`rounded px-1.5 py-0.5 font-mono text-[9px] font-bold ${
+                        isBear
+                          ? "bg-rose-500/15 text-rose-400"
+                          : isBull
+                            ? "bg-emerald-500/15 text-emerald-400"
+                            : "bg-zinc-500/15 text-zinc-400"
+                      }`}
+                    >
+                      {isBear ? "↓ BAJISTA" : isBull ? "↑ ALCISTA" : "NEUTRAL"}
+                    </span>
+                  </div>
+                  <button
+                    onClick={() => setNewsToasts((prev) => prev.filter((t) => t.id !== n.id))}
+                    className="rounded p-0.5 opacity-60 hover:opacity-100"
+                  >
+                    <X className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+
+                {/* Compact breaking summary (max 2 clean lines in toast) */}
+                <div className="mt-1.5 line-clamp-2 text-xs font-bold leading-snug">
+                  {n.shortHeadline}
+                </div>
+
+                <div className="mt-1.5 flex items-center justify-between text-[10px]">
+                  <span style={{ color: "var(--text-muted)" }}>{n.source}</span>
+                  <div className="flex items-center gap-2.5 font-semibold">
+                    {n.symbol && n.symbol !== "MACRO" && (
+                      <Link
+                        href={`/markets?symbol=${encodeURIComponent(n.symbol)}`}
+                        onClick={() => setNewsToasts((prev) => prev.filter((t) => t.id !== n.id))}
+                        style={{ color: "var(--accent-soft-text)" }}
+                        className="hover:underline"
+                      >
+                        Ver gráfico →
+                      </Link>
+                    )}
+                    <Link
+                      href="/news"
+                      onClick={() => setNewsToasts((prev) => prev.filter((t) => t.id !== n.id))}
+                      style={{ color: "var(--text-body)" }}
+                      className="hover:underline"
+                    >
+                      Noticias
+                    </Link>
+                  </div>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
+
+      {/* RIGHT-SIDE Floating Terminal Toast Stack (Signals & Whales) */}
       {toasts.length > 0 && (
         <div className="fixed bottom-4 right-4 z-50 flex w-full max-w-sm flex-col gap-2">
           {toasts.map((toast) => {
