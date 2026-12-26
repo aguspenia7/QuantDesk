@@ -1,0 +1,167 @@
+# QuantDesk — Terminal Financiera Full-Stack & Motor Cuantitativo
+
+![Next.js](https://img.shields.io/badge/Next.js-15-black?style=flat-square&logo=next.js)
+![TypeScript](https://img.shields.io/badge/TypeScript-5-3178C6?style=flat-square&logo=typescript&logoColor=white)
+![Tailwind CSS](https://img.shields.io/badge/Tailwind_CSS-4-06B6D4?style=flat-square&logo=tailwindcss&logoColor=white)
+![Prisma](https://img.shields.io/badge/Prisma-SQLite_WAL-2D3748?style=flat-square&logo=prisma)
+![Vitest](https://img.shields.io/badge/Tests-Vitest-6E9F18?style=flat-square&logo=vitest&logoColor=white)
+
+Aplicación web full-stack de análisis financiero en tiempo real diseñada con estética dark mode moderna (**Carbón Obsidiana + Dorado Champán**). Monitorea **Criptomonedas, Acciones de EE. UU. y CEDEARs (Argentina)** usando fuentes 100% gratuitas, calcula indicadores técnicos propios, emite señales por confluencia, rastrea movimientos institucionales de grandes ballenas (≥ USD 500K), envía notificaciones a PC/Telegram y permite ejecutar órdenes selectivas en **Bybit Futuros (API V5)**.
+
+---
+
+## Funcionalidades Principales
+
+### 1. Mercados en Vivo (100% fuentes gratuitas)
+- **Crypto (Binance):** streaming WebSocket multi-par tick a tick con reconexión exponencial automática y velas históricas en `1m`, `5m`, `15m`, `1h`, `4h` y `1d`. Posibilidad de agregar cualquier par `*USDT` validado en vivo.
+- **Acciones USA (Yahoo Finance):** cotizaciones con caché TTL, failover entre nodos y agregación determinística de velas `1h → 4h`.
+- **CEDEARs Argentina:** valuación sintética en ARS en vivo combinando el subyacente de EE. UU., el **Dólar CCL** desde [DolarAPI](https://dolarapi.com) y una tabla editable de ratios BYMA en SQLite. Incluye alternador **USD Subyacente / Pesos (ARS)** directamente en el gráfico.
+
+### 2. Gráficos TradingView + Motor Cuantitativo Propio
+- Implementado en TypeScript puro y cubierto con **tests unitarios en Vitest** (`src/lib/quant/`):
+  - **EMA 200** y **WMA 200**
+  - **RSI (14)** con suavizado exponencial de **Wilder (RMA)** en subpanel sincronizado
+  - **Volume Profile (VPVR):** histograma horizontal translúcido alineado al precio, **POC** (*Point of Control*), **VAH** / **VAL** (70% Value Area) y nodos HVN/LVN
+  - **Soportes y Resistencias automáticos:** pivotes fractales + clustering adaptativo a la volatilidad (**ATR 14**)
+- Renderizado con **TradingView Lightweight Charts v5** multipanel, flechas marcadoras sobre las velas donde saltaron señales y proyección directa de **Entrada, Take Profit y Stop Loss**.
+
+### 3. Motor de Señales por Confluencia & Tasa de Aciertos
+- Sistema de puntuación **0 a 100** evaluado sobre **velas cerradas** (evita señales falsas intravela) combinando 5 pilares: Tendencia EMA/WMA 200, Soportes/Resistencias, Volume Profile, Momentum RSI y Acción del Precio.
+- **Exclusividad direccional** por `(activo, temporalidad)` para impedir señales opuestas simultáneas.
+- **Worker automático en segundo plano** (`src/instrumentation.ts`): escanea mercados periódicamente y monitorea todas las señales `ACTIVE` contra su `TP` y `SL` para calcular automáticamente el **Win Rate global**, **Profit Factor** y desempeño por mercado.
+
+### 4. Ejecución Selectiva 1-Clic en Bybit (API V5)
+- Integración firmada con **HMAC-SHA256** (`src/lib/bybit/client.ts`) compatible con **Mainnet** y **Testnet (Demo)**.
+- El usuario elige manualmente **solo la alerta que desea seguir**, selecciona entre presets rápidos de margen y apalancamiento (ej. `x25 · $0.30 USD`, `x10 · $1.00 USD`, etc. o personalizado), visualiza ganancia/riesgo estimado y validación contra mínimos del contrato, y abre la orden Market con **TP y SL adjuntos**.
+
+### 5. Tracker de Grandes Ballenas (≥ USD 500.000)
+- **Fondos Institucionales (SEC EDGAR Form 13F-HR XML):** compara trimestres oficiales de **Cathie Wood (ARK Invest)**, **Warren Buffett (Berkshire Hathaway)**, **Michael Burry (Scion)**, **Bill Ackman (Pershing Square)** y **Stanley Druckenmiller (Duquesne)** para detectar incorporaciones, salidas totales, aumentos/reducciones y **opciones CALL / PUT**.
+- **Ballenas Crypto (Spot & Futuros):** detecta únicamente ejecuciones reales ≥ USD 500K en **Binance Spot**, **Binance Futuros** y **Bybit Futuros** (sin ruido de transferencias entre wallets).
+- Separación por pestañas (**Crypto · Acciones USA · CEDEARs**) y apartado dedicado **Portafolios de cada Ballena** con composición completa.
+
+### 6. Notificaciones Persistentes (PC + Telegram)
+- **Server-Sent Events (SSE):** alertas en tiempo real con **Web Notifications API**, sonido sintetizado (**Web Audio API**) y **Centro de Notificaciones** persistente en la barra superior (con filtro anti-ráfaga al iniciar sesión).
+- **Telegram Bot API:** alertas formateadas en HTML con configuración y botón de prueba desde `/settings`.
+
+---
+
+## Arquitectura
+
+```mermaid
+flowchart LR
+    subgraph Sources["Fuentes de Datos Gratuitas"]
+        BIN["Binance Spot & Futures (WS + REST)"]
+        BYB["Bybit V5 (Market + Trading HMAC)"]
+        YF["Yahoo Finance v8 (Acciones USA)"]
+        CCL["DolarAPI (Dolar CCL)"]
+        SEC["SEC EDGAR 13F XML & ARK CSV"]
+    end
+
+    subgraph Server["Next.js App Router (Node.js)"]
+        MD["Market Data Layer + Cache TTL"]
+        QE["Quant Engine (EMA/WMA 200, RSI, VP, S/R)"]
+        WH["Whale Sync Engine (>= $500K)"]
+        BG["Background Scheduler (instrumentation.ts)"]
+        API["REST API Routes + SSE Stream"]
+        DB[("SQLite + Prisma (WAL Mode)")]
+    end
+
+    subgraph UI["Frontend React + Tailwind v4"]
+        DASH["Dashboard KPIs & Win Rate"]
+        CHART["Lightweight Charts v5 + Volume Profile"]
+        RADAR["Radar de Senales + Bybit 1-Clic"]
+        WHALES["Ballenas & Portafolios 13F"]
+        CFG["Ajustes (Bybit, Telegram, Alertas)"]
+    end
+
+    BIN --> MD
+    YF --> MD
+    CCL --> MD
+    SEC --> WH
+    BIN --> WH
+    BYB --> WH
+    MD --> QE
+    QE --> BG
+    WH --> BG
+    BG --> DB
+    BG --> API
+    API --> UI
+    BYB <--> API
+```
+
+---
+
+## Decisiones Técnicas Destacadas
+- **SQLite en modo WAL (`PRAGMA journal_mode = WAL`):** permite lecturas concurrentes de la UI mientras el worker en segundo plano actualiza precios, señales y ballenas sin bloqueos ni servicios pagos externos.
+- **Indicadores en TypeScript puro con tests:** evita dependencias externas opacas, alinea timestamps 1:1 con `lightweight-charts` y asegura paridad con el RSI de Wilder de TradingView.
+- **Análisis técnico de CEDEARs sobre USD subyacente:** evita falsas señales causadas únicamente por saltos del tipo de cambio, proyectando los niveles de entrada, TP y SL en ARS mediante el CCL en vivo.
+- **Seguridad de credenciales:** las API Keys de Bybit y el Token de Telegram se persisten únicamente en la base SQLite local (excluida en `.gitignore`), nunca se exponen completas en respuestas GET (siempre enmascaradas) y los errores del servidor se sanitizan para no filtrar secretos.
+
+---
+
+## Instalación y Uso Local
+
+### Requisitos
+- Node.js 20+ (probado en Node 22 y 26)
+
+### Pasos
+```bash
+# 1. Clonar el repositorio e instalar dependencias
+git clone https://github.com/aguspenia7/QuantDesk.git
+cd QuantDesk
+npm install
+
+# 2. Configurar variables de entorno
+cp .env.example .env
+
+# 3. Inicializar SQLite y cargar los 30 activos iniciales (Crypto, USA y CEDEARs)
+npx prisma db push
+npm run db:seed
+
+# 4. Ejecutar en modo desarrollo
+npm run dev
+```
+
+> **Tip en Windows PowerShell:** si PowerShell bloquea `npm.ps1`, ejecutá `npm.cmd run dev` o `npx.cmd prisma db push`.
+
+Abrir en el navegador: [http://localhost:3000](http://localhost:3000)
+
+---
+
+## Tests y Validación
+
+```bash
+# Ejecutar suite unitaria del motor cuantitativo (EMA, WMA, RSI, ATR, S/R, Volume Profile, Señales)
+npm test
+
+# Verificación de tipos TypeScript
+npx tsc --noEmit
+
+# Build de producción
+npm run build
+```
+
+---
+
+## Estructura del Proyecto
+
+```text
+├── prisma/
+│   ├── schema.prisma         # Modelos SQLite (Asset, Signal, WhaleAlert, WhalePortfolioHolding, BybitOrder, AppConfig)
+│   └── seed.ts               # Carga inicial de 30 activos y ratios BYMA
+└── src/
+    ├── instrumentation.ts    # Inicio del worker en segundo plano
+    ├── app/                  # Vistas (/, /markets, /signals, /whales, /settings) y API Routes
+    ├── components/           # UI modular (chart, dashboard, signals, whales, bybit, settings, layout)
+    └── lib/
+        ├── quant/            # Indicadores, Volume Profile, S/R, Motor de Señales y tests Vitest
+        ├── market/           # Conectores Binance, Yahoo Finance, DolarAPI y valuación CEDEARs
+        ├── whales/           # Parsers SEC 13F XML, ARK CSV y barridas Spot/Futuros >= $500K
+        ├── bybit/            # Cliente autenticado Bybit V5 (HMAC-SHA256)
+        ├── engine/           # Scanner, Tracker TP/SL, Scheduler y EventBus SSE
+        └── notifications/    # Integración Telegram Bot API
+```
+
+---
+
+> **Aviso:** Este proyecto fue desarrollado con fines educativos y de análisis personal. No constituye asesoramiento financiero ni recomendación de inversión.

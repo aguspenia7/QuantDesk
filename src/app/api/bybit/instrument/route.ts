@@ -1,0 +1,33 @@
+import { NextRequest, NextResponse } from "next/server";
+import { ensureSqliteWal, prisma } from "@/lib/db";
+import { getBybitInstrumentInfo } from "@/lib/bybit/client";
+
+export const dynamic = "force-dynamic";
+
+export async function GET(req: NextRequest) {
+  await ensureSqliteWal();
+  const symbol = req.nextUrl.searchParams.get("symbol")?.trim().toUpperCase();
+  if (!symbol) {
+    return NextResponse.json({ error: "Parámetro symbol requerido" }, { status: 400 });
+  }
+
+  const cfg = await prisma.appConfig.findUnique({ where: { id: "default" } });
+  const testnet = cfg?.bybitTestnet ?? false;
+
+  const info = await getBybitInstrumentInfo(symbol, testnet);
+  if (!info) {
+    return NextResponse.json(
+      { error: `No se encontró el contrato perpetuo ${symbol} en Bybit Linear.` },
+      { status: 404 },
+    );
+  }
+
+  return NextResponse.json(
+    {
+      info,
+      testnet,
+      bybitConfigured: Boolean(cfg?.bybitEnabled && cfg?.bybitApiKey && cfg?.bybitApiSecret),
+    },
+    { headers: { "Cache-Control": "no-store" } },
+  );
+}

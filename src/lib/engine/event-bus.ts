@@ -1,0 +1,56 @@
+import { EventEmitter } from "events";
+
+export interface SignalEventPayload {
+  id: string;
+  symbol: string;
+  market: string;
+  timeframe: string;
+  type: string;
+  status: string;
+  score: number;
+  entryPrice: number;
+  stopLoss: number;
+  takeProfit: number;
+  exitPrice?: number | null;
+  pnlPercent?: number | null;
+  currency: string;
+  reasons: string[];
+  createdAt: string;
+}
+
+export interface WhaleEventPayload {
+  id: string;
+  category: string;
+  whaleId: string;
+  whaleName: string;
+  symbol: string;
+  assetName: string;
+  action: string;
+  instrument: string;
+  usdValue: number;
+  summary: string;
+  occurredAt: string;
+}
+
+export type TerminalEvent =
+  | { kind: "signal_created"; data: SignalEventPayload }
+  | { kind: "signal_closed"; data: SignalEventPayload }
+  | { kind: "whale_alert"; data: WhaleEventPayload }
+  | { kind: "engine_status"; data: { lastScanAt?: string; lastTrackAt?: string; createdCount?: number; closedCount?: number } };
+
+const globalBus = globalThis as unknown as {
+  __quantEventBus?: EventEmitter;
+};
+
+export const eventBus: EventEmitter =
+  globalBus.__quantEventBus ?? new EventEmitter();
+
+eventBus.setMaxListeners(50);
+
+if (!globalBus.__quantEventBus) {
+  globalBus.__quantEventBus = eventBus;
+}
+
+export function publishTerminalEvent(event: TerminalEvent): void {
+  eventBus.emit("terminal-event", event);
+}
