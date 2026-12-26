@@ -122,10 +122,10 @@ export async function fetchCryptoWhaleMoves(): Promise<CryptoWhaleMove[]> {
     targetPairs.slice(0, 8).map(async (asset) => {
       const base = asset.symbol.replace(/USDT$/, "");
 
-      // 1. Binance Spot Whale Executions (>= $500K USD)
+      // 1. Binance Spot Whale Executions (>= $500K USD, using geo-unrestricted data-api mirror)
       try {
         const res = await fetch(
-          `https://api.binance.com/api/v3/aggTrades?symbol=${encodeURIComponent(asset.symbol)}&limit=1000`,
+          `https://data-api.binance.vision/api/v3/aggTrades?symbol=${encodeURIComponent(asset.symbol)}&limit=1000`,
           { cache: "no-store", signal: AbortSignal.timeout(7_000) },
         );
         if (res.ok) {

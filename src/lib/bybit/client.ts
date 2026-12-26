@@ -146,7 +146,35 @@ export async function getBybitInstrumentInfo(
     ),
   ]);
 
-  if (!instRes.ok || !tickerRes.ok) return null;
+  if (!instRes.ok || !tickerRes.ok) {
+    // Cloud geo-block fallback (e.g. US serverless regions for Demo Simulator)
+    try {
+      const fallbackRes = await fetch(
+        `https://data-api.binance.vision/api/v3/ticker/price?symbol=${encodeURIComponent(clean)}`,
+        { cache: "no-store", signal: AbortSignal.timeout(6_000) },
+      );
+      if (fallbackRes.ok) {
+        const fb = (await fallbackRes.json()) as { price?: string };
+        const px = Number(fb.price || 0);
+        if (Number.isFinite(px) && px > 0) {
+          const tickSize = px >= 1000 ? "0.1" : px >= 10 ? "0.01" : "0.001";
+          const qtyStep = px >= 10000 ? "0.001" : px >= 100 ? "0.01" : "0.1";
+          return {
+            symbol: clean,
+            tickSize,
+            qtyStep,
+            minOrderQty: Number(qtyStep),
+            minNotionalValue: 5,
+            maxLeverage: 50,
+            lastPrice: px,
+          };
+        }
+      }
+    } catch {
+      // Ignore fallback error
+    }
+    return null;
+  }
 
   const instJson = (await instRes.json()) as {
     result?: {
