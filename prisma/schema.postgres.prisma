@@ -1,0 +1,174 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model Asset {
+  id             String    @id @default(cuid())
+  symbol         String    @unique
+  displayName    String
+  market         String    // "CRYPTO" | "USA" | "CEDEAR"
+  baseSymbol     String?
+  cedearRatio    Float?
+  currency       String    // "USDT" | "USD" | "ARS"
+  isActive       Boolean   @default(true)
+  isWatchlist    Boolean   @default(true)
+  lastPrice      Float?
+  priceChange24h Float?
+  lastUpdatedAt  DateTime?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  signals        Signal[]
+
+  @@index([market, isActive])
+}
+
+model Signal {
+  id                 String    @id @default(cuid())
+  assetId            String
+  asset              Asset     @relation(fields: [assetId], references: [id], onDelete: Cascade)
+  symbol             String
+  market             String    // "CRYPTO" | "USA" | "CEDEAR"
+  timeframe          String    // "1m" | "5m" | "15m" | "1h" | "4h" | "1d"
+  type               String    // "COMPRA" | "LONG" | "SHORT"
+  status             String    @default("ACTIVE")
+  score              Int
+  entryPrice         Float
+  stopLoss           Float
+  takeProfit         Float
+  riskRewardRatio    Float
+  exitPrice          Float?
+  pnlPercent         Float?
+  currency           String    // "USDT" | "USD" | "ARS"
+  reasons            String    // JSON string[]
+  indicatorsSnapshot String    // JSON snapshot
+  candleTimestamp    DateTime
+  notifiedTelegram   Boolean   @default(false)
+  createdAt          DateTime  @default(now())
+  closedAt           DateTime?
+
+  @@index([status, market])
+  @@index([assetId, timeframe, status])
+  @@index([createdAt])
+}
+
+model AppConfig {
+  id                  String    @id @default("default")
+  telegramBotToken    String?
+  telegramChatId      String?
+  telegramEnabled     Boolean   @default(false)
+  bybitApiKey         String?
+  bybitApiSecret      String?
+  bybitTestnet        Boolean   @default(false)
+  bybitEnabled        Boolean   @default(false)
+  browserNotifEnabled Boolean   @default(true)
+  soundEnabled        Boolean   @default(true)
+  scannerEnabled      Boolean   @default(true)
+  scannerIntervalSec  Int       @default(120)
+  trackerIntervalSec  Int       @default(30)
+  minConfluenceScore  Int       @default(65)
+  defaultRiskReward   Float     @default(2.0)
+  enabledTimeframes   String    @default("[\"15m\",\"1h\",\"4h\",\"1d\"]")
+  lastCclRate         Float?
+  lastCclUpdatedAt    DateTime?
+  updatedAt           DateTime  @updatedAt
+}
+
+model BybitOrder {
+  id           String   @id @default(cuid())
+  signalId     String?
+  symbol       String
+  side         String   // "Buy" | "Sell"
+  marginUsd    Float
+  leverage     Int
+  notionalUsd  Float
+  qty          String
+  entryPrice   Float
+  takeProfit   Float?
+  stopLoss     Float?
+  bybitOrderId String?
+  testnet      Boolean  @default(false)
+  status       String   // "SUBMITTED" | "SIMULATED" | "FAILED"
+  error        String?
+  createdAt    DateTime @default(now())
+
+  @@index([createdAt])
+  @@index([signalId])
+}
+
+model NotificationLog {
+  id        String   @id @default(cuid())
+  signalId  String?
+  channel   String   // "TELEGRAM" | "BROWSER"
+  status    String   // "SENT" | "FAILED"
+  message   String
+  error     String?
+  createdAt DateTime @default(now())
+
+  @@index([createdAt])
+}
+
+model WhaleAlert {
+  id               String   @id @default(cuid())
+  externalKey      String   @unique
+  category         String   // "INSTITUTIONAL_13F" | "ARK_DAILY" | "CRYPTO_WHALE"
+  whaleId          String
+  whaleName        String
+  symbol           String
+  assetName        String
+  action           String   // "NEW_POSITION" | "BUY" | "SELL" | "EXIT_POSITION" | "CALL" | "PUT"
+  instrument       String   // "STOCK" | "CALL" | "PUT" | "SPOT" | "FUTUROS"
+  usdValue         Float
+  sharesOrQty      Float?
+  changePercent    Float?
+  portfolioWeight  Float?
+  summary          String
+  details          String
+  occurredAt       DateTime
+  notifiedTelegram Boolean  @default(false)
+  createdAt        DateTime @default(now())
+
+  @@index([category, occurredAt])
+  @@index([whaleId, occurredAt])
+  @@index([action, occurredAt])
+}
+
+model ArkHoldingSnapshot {
+  id          String   @id @default(cuid())
+  asOfDate    String
+  fund        String
+  ticker      String
+  company     String
+  cusip       String
+  shares      Float
+  marketValue Float
+  weight      Float
+  updatedAt   DateTime @updatedAt
+
+  @@unique([asOfDate, fund, cusip])
+  @@index([fund, asOfDate])
+}
+
+model WhalePortfolioHolding {
+  id         String   @id @default(cuid())
+  whaleId    String
+  whaleName  String
+  asOfDate   String
+  source     String
+  symbol     String
+  assetName  String
+  cusip      String
+  instrument String
+  shares     Float
+  valueUsd   Float
+  weight     Float
+  updatedAt  DateTime @updatedAt
+
+  @@unique([whaleId, cusip, instrument])
+  @@index([whaleId, weight])
+}

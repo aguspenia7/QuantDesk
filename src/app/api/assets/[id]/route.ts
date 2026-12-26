@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { ensureSqliteWal, prisma } from "@/lib/db";
+import { isDemoMode } from "@/lib/demo";
 
 const updateAssetSchema = z.object({
   displayName: z.string().min(1).max(64).optional(),
@@ -13,6 +14,9 @@ export async function PATCH(
   req: NextRequest,
   context: { params: Promise<{ id: string }> },
 ) {
+  if (isDemoMode()) {
+    return NextResponse.json({ error: "Modo Demo público: edición de activos deshabilitada." }, { status: 403 });
+  }
   await ensureSqliteWal();
   const { id } = await context.params;
   try {
@@ -36,6 +40,9 @@ export async function DELETE(
   _req: NextRequest,
   context: { params: Promise<{ id: string }> },
 ) {
+  if (isDemoMode()) {
+    return NextResponse.json({ error: "Modo Demo público: borrado de activos deshabilitado." }, { status: 403 });
+  }
   await ensureSqliteWal();
   const { id } = await context.params;
   try {

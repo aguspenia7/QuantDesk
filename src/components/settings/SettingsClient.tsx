@@ -19,6 +19,7 @@ import { useNotifications } from "@/components/providers/NotificationProvider";
 import { Timeframe } from "@/lib/types";
 
 interface SettingsPayload {
+  demoMode?: boolean;
   config: {
     telegramEnabled: boolean;
     telegramChatId: string;
@@ -70,6 +71,7 @@ export function SettingsClient() {
   } = useNotifications();
 
   const [loading, setLoading] = useState(true);
+  const [demoMode, setDemoMode] = useState(false);
   const [saving, setSaving] = useState(false);
   const [testingTg, setTestingTg] = useState(false);
 
@@ -124,6 +126,7 @@ export function SettingsClient() {
 
       if (settingsRes.ok) {
         const sData = (await settingsRes.json()) as SettingsPayload;
+        setDemoMode(Boolean(sData.demoMode));
         const c = sData.config;
         setTelegramEnabled(c.telegramEnabled);
         setTelegramChatId(c.telegramChatId);
@@ -367,6 +370,12 @@ export function SettingsClient() {
           Configurá tu bot de Telegram, notificaciones nativas del navegador, parámetros de señales y ratios BYMA de CEDEARs.
         </p>
       </div>
+
+      {demoMode && (
+        <div className="rounded-xl border border-amber-400/35 bg-amber-500/10 px-4 py-3 text-xs text-amber-200">
+          <b>Modo Demo Público Activo:</b> Esta instancia online es de demostración para portafolio. No almacena claves privadas y las credenciales están bloqueadas en solo lectura. Podés probar gráficos en vivo, el Radar, Ballenas y el simulador de órdenes de Bybit libremente.
+        </div>
+      )}
 
       <form onSubmit={handleSave} className="space-y-6">
         {/* Bybit Account Integration Card */}

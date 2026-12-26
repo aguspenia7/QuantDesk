@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { ensureSqliteWal, prisma } from "@/lib/db";
+import { isDemoMode } from "@/lib/demo";
 import { getBybitInstrumentInfo } from "@/lib/bybit/client";
 
 export const dynamic = "force-dynamic";
@@ -11,8 +12,9 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ error: "Parámetro symbol requerido" }, { status: 400 });
   }
 
+  const demoMode = isDemoMode();
   const cfg = await prisma.appConfig.findUnique({ where: { id: "default" } });
-  const testnet = cfg?.bybitTestnet ?? false;
+  const testnet = demoMode ? false : cfg?.bybitTestnet ?? false;
 
   const info = await getBybitInstrumentInfo(symbol, testnet);
   if (!info) {
@@ -25,8 +27,10 @@ export async function GET(req: NextRequest) {
   return NextResponse.json(
     {
       info,
-      testnet,
-      bybitConfigured: Boolean(cfg?.bybitEnabled && cfg?.bybitApiKey && cfg?.bybitApiSecret),
+      testnet: demoMode ? true : testnet,
+      demoMode,
+      bybitConfigured:
+        demoMode || Boolean(cfg?.bybitEnabled && cfg?.bybitApiKey && cfg?.bybitApiSecret),
     },
     { headers: { "Cache-Control": "no-store" } },
   );

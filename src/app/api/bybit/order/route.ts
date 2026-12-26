@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { ensureSqliteWal, prisma } from "@/lib/db";
+import { isDemoMode } from "@/lib/demo";
 import {
   getBybitInstrumentInfo,
   placeBybitLinearMarketOrder,
@@ -42,8 +43,10 @@ export async function POST(req: NextRequest) {
       );
     }
 
+    const demoMode = isDemoMode();
     const cfg = await prisma.appConfig.findUnique({ where: { id: "default" } });
-    if (!cfg?.bybitEnabled || !cfg.bybitApiKey || !cfg.bybitApiSecret) {
+
+    if (!demoMode && (!cfg?.bybitEnabled || !cfg.bybitApiKey || !cfg.bybitApiSecret)) {
       return NextResponse.json(
         {
           ok: false,
@@ -57,12 +60,7 @@ export async function POST(req: NextRequest) {
     const { signalId, symbol, side, marginUsd, leverage, attachTpSl, takeProfit, stopLoss } =
       parsed.data;
     const cleanSymbol = symbol.trim().toUpperCase();
-    const testnet = cfg.bybitTestnet;
-    const creds = {
-      apiKey: cfg.bybitApiKey,
-      apiSecret: cfg.bybitApiSecret,
-      testnet,
-    };
+    const testnet = demoMode ? false : cfg?.bybitTestnet ?? false;
 
     const inst = await getBybitInstrumentInfo(cleanSymbol, testnet);
     if (!inst) {
@@ -97,6 +95,55 @@ export async function POST(req: NextRequest) {
       );
     }
 
+    // Validate TP/SL relative to live execution price before attaching
+    let tpStr: string | undefined;
+    let slStr: string | undefined;
+    if (attachTpSl) {
+      if (takeProfit) {
+        const tpValid =
+          side === "Buy" ? takeProfit > inst.lastPrice : takeProfit < inst.lastPrice;
+        if (tpValid) tpStr = roundToStep(takeProfit, inst.tickSize, "nearest");
+      }
+      if (stopLoss) {
+        const slValid =
+          side === "Buy" ? stopLoss < inst.lastPrice : stopLoss > inst.lastPrice;
+        if (slValid) slStr = roundToStep(stopLoss, inst.tickSize, "nearest");
+      }
+    }
+
+    // In public DEMO_MODE: simulate execution cleanly with live Bybit market prices & rules (zero API keys needed)
+    if (demoMode) {
+      const demoOrder = await prisma.bybitOrder.create({
+        data: {
+          signalId: signalId ?? null,
+          symbol: cleanSymbol,
+          side,
+          marginUsd,
+          leverage,
+          notionalUsd: Number(effectiveNotional.toFixed(2)),
+          qty: qtyStr,
+          entryPrice: inst.lastPrice,
+          takeProfit: tpStr ? Number(tpStr) : null,
+          stopLoss: slStr ? Number(slStr) : null,
+          bybitOrderId: `DEMO-${Date.now().toString(36).toUpperCase()}`,
+          testnet: true,
+          status: "SIMULATED",
+          error: null,
+        },
+      });
+      return NextResponse.json({
+        ok: true,
+        simulated: true,
+        order: demoOrder,
+      });
+    }
+
+    const creds = {
+      apiKey: cfg!.bybitApiKey!,
+      apiSecret: cfg!.bybitApiSecret!,
+      testnet,
+    };
+
     // 1. Set leverage on Bybit
     const levRes = await setBybitLeverage(creds, cleanSymbol, leverage);
     if (!levRes.ok) {
@@ -123,23 +170,7 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    // 2. Validate TP/SL relative to live execution price before attaching
-    let tpStr: string | undefined;
-    let slStr: string | undefined;
-    if (attachTpSl) {
-      if (takeProfit) {
-        const tpValid =
-          side === "Buy" ? takeProfit > inst.lastPrice : takeProfit < inst.lastPrice;
-        if (tpValid) tpStr = roundToStep(takeProfit, inst.tickSize, "nearest");
-      }
-      if (stopLoss) {
-        const slValid =
-          side === "Buy" ? stopLoss < inst.lastPrice : stopLoss > inst.lastPrice;
-        if (slValid) slStr = roundToStep(stopLoss, inst.tickSize, "nearest");
-      }
-    }
-
-    // 3. Submit market order to Bybit V5
+    // 2. Submit market order to Bybit V5
     const orderRes = await placeBybitLinearMarketOrder(creds, {
       symbol: cleanSymbol,
       side,

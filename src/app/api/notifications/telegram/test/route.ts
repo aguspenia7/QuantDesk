@@ -1,10 +1,17 @@
 import { NextRequest, NextResponse } from "next/server";
 import { ensureSqliteWal, prisma } from "@/lib/db";
+import { isDemoMode } from "@/lib/demo";
 import { sendTelegramMessage } from "@/lib/notifications/telegram";
 
 export const dynamic = "force-dynamic";
 
 export async function POST(req: NextRequest) {
+  if (isDemoMode()) {
+    return NextResponse.json(
+      { ok: false, error: "Modo Demo público activo: el envío de Telegram está deshabilitado por seguridad." },
+      { status: 403 },
+    );
+  }
   await ensureSqliteWal();
   try {
     let body: { telegramBotToken?: string; telegramChatId?: string } = {};

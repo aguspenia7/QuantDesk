@@ -689,7 +689,11 @@ export function SignalsScannerClient() {
                       </span>
                     </td>
                     <td className="px-4 py-2.5 text-right">
-                      {ord.status === "SUBMITTED" ? (
+                      {ord.status === "SIMULATED" ? (
+                        <span className="inline-flex items-center gap-1 text-amber-300">
+                          <CheckCircle2 className="h-3.5 w-3.5" /> Simulada (Demo)
+                        </span>
+                      ) : ord.status === "SUBMITTED" ? (
                         <span className="inline-flex items-center gap-1 text-emerald-400">
                           <CheckCircle2 className="h-3.5 w-3.5" /> Enviada
                         </span>

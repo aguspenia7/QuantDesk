@@ -40,6 +40,7 @@ interface BybitInstrumentPayload {
     lastPrice: number;
   };
   testnet: boolean;
+  demoMode?: boolean;
   bybitConfigured: boolean;
 }
 
@@ -167,6 +168,12 @@ export function BybitFollowModal({ signal, onClose, onExecuted }: BybitFollowMod
       const json = await res.json();
       if (!res.ok || !json.ok) {
         setResult({ ok: false, message: json.error || "No se pudo ejecutar la orden en Bybit." });
+      } else if (json.simulated) {
+        setResult({
+          ok: true,
+          message: `Orden SIMULADA (Modo Demo Público) registrada con precios reales de Bybit · Qty: ${json.order.qty} · ID: ${json.order.bybitOrderId}`,
+        });
+        onExecuted?.();
       } else {
         setResult({
           ok: true,
@@ -216,12 +223,18 @@ export function BybitFollowModal({ signal, onClose, onExecuted }: BybitFollowMod
                 {instData && (
                   <span
                     className={`rounded-full px-2 py-0.5 font-mono text-[10px] font-bold ${
-                      instData.testnet
+                      instData.demoMode
                         ? "bg-amber-500/20 text-amber-300"
-                        : "bg-emerald-500/20 text-emerald-300"
+                        : instData.testnet
+                          ? "bg-amber-500/20 text-amber-300"
+                          : "bg-emerald-500/20 text-emerald-300"
                     }`}
                   >
-                    {instData.testnet ? "TESTNET DEMO" : "MAINNET REAL"}
+                    {instData.demoMode
+                      ? "SIMULADOR DEMO"
+                      : instData.testnet
+                        ? "TESTNET DEMO"
+                        : "MAINNET REAL"}
                   </span>
                 )}
               </div>
@@ -488,8 +501,10 @@ export function BybitFollowModal({ signal, onClose, onExecuted }: BybitFollowMod
               <Zap className="h-4 w-4" />
             )}
             {submitting
-              ? "Enviando orden a Bybit..."
-              : `Abrir ${isShort ? "SHORT" : "LONG"} · $${marginUsd.toFixed(2)} x${leverage}`}
+              ? "Enviando orden..."
+              : instData?.demoMode
+                ? `Simular ${isShort ? "SHORT" : "LONG"} (Demo) · $${marginUsd.toFixed(2)} x${leverage}`
+                : `Abrir ${isShort ? "SHORT" : "LONG"} · $${marginUsd.toFixed(2)} x${leverage}`}
           </button>
         </div>
       </div>

@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { ensureSqliteWal, prisma } from "@/lib/db";
+import { isDemoMode } from "@/lib/demo";
 
 export const dynamic = "force-dynamic";
 
@@ -49,19 +50,22 @@ export async function GET() {
     // fallback
   }
 
+  const demoMode = isDemoMode();
+
   return NextResponse.json(
     {
+      demoMode,
       config: {
-        telegramEnabled: cfg.telegramEnabled,
-        telegramChatId: cfg.telegramChatId ?? "",
-        hasTelegramToken: Boolean(cfg.telegramBotToken),
-        telegramBotTokenMasked: maskToken(cfg.telegramBotToken),
-        bybitEnabled: cfg.bybitEnabled,
-        bybitTestnet: cfg.bybitTestnet,
-        hasBybitKey: Boolean(cfg.bybitApiKey),
-        bybitApiKeyMasked: maskToken(cfg.bybitApiKey),
-        hasBybitSecret: Boolean(cfg.bybitApiSecret),
-        bybitApiSecretMasked: maskToken(cfg.bybitApiSecret),
+        telegramEnabled: demoMode ? false : cfg.telegramEnabled,
+        telegramChatId: demoMode ? "" : cfg.telegramChatId ?? "",
+        hasTelegramToken: demoMode ? false : Boolean(cfg.telegramBotToken),
+        telegramBotTokenMasked: demoMode ? "" : maskToken(cfg.telegramBotToken),
+        bybitEnabled: demoMode ? false : cfg.bybitEnabled,
+        bybitTestnet: demoMode ? true : cfg.bybitTestnet,
+        hasBybitKey: demoMode ? false : Boolean(cfg.bybitApiKey),
+        bybitApiKeyMasked: demoMode ? "" : maskToken(cfg.bybitApiKey),
+        hasBybitSecret: demoMode ? false : Boolean(cfg.bybitApiSecret),
+        bybitApiSecretMasked: demoMode ? "" : maskToken(cfg.bybitApiSecret),
         browserNotifEnabled: cfg.browserNotifEnabled,
         soundEnabled: cfg.soundEnabled,
         scannerEnabled: cfg.scannerEnabled,
@@ -87,6 +91,12 @@ export async function GET() {
 }
 
 export async function PUT(req: NextRequest) {
+  if (isDemoMode()) {
+    return NextResponse.json(
+      { error: "Modo Demo público activo: los cambios de credenciales y ajustes están deshabilitados por seguridad." },
+      { status: 403 },
+    );
+  }
   await ensureSqliteWal();
   try {
     const body = await req.json();

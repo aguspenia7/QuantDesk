@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { ensureSqliteWal, prisma } from "@/lib/db";
+import { isDemoMode } from "@/lib/demo";
 import { getBybitOpenPositions, getBybitWalletBalance } from "@/lib/bybit/client";
 
 export const dynamic = "force-dynamic";
@@ -10,6 +11,15 @@ function maskKey(val: string): string {
 }
 
 export async function POST(req: NextRequest) {
+  if (isDemoMode()) {
+    return NextResponse.json(
+      {
+        ok: false,
+        error: "Modo Demo público activo: las pruebas de API Key están deshabilitadas. Podés simular órdenes desde Radar de Señales.",
+      },
+      { status: 403 },
+    );
+  }
   await ensureSqliteWal();
   try {
     let body: { apiKey?: string; apiSecret?: string; testnet?: boolean } = {};

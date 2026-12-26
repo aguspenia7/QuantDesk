@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { ensureSqliteWal, prisma } from "@/lib/db";
+import { isDemoMode } from "@/lib/demo";
 
 const patchSignalSchema = z.object({
   status: z.enum(["ACTIVE", "WON", "LOST", "CANCELLED"]),
@@ -11,6 +12,9 @@ export async function PATCH(
   req: NextRequest,
   context: { params: Promise<{ id: string }> },
 ) {
+  if (isDemoMode()) {
+    return NextResponse.json({ error: "Modo Demo público: modificación de historial deshabilitada." }, { status: 403 });
+  }
   await ensureSqliteWal();
   const { id } = await context.params;
   try {
@@ -69,6 +73,9 @@ export async function DELETE(
   _req: NextRequest,
   context: { params: Promise<{ id: string }> },
 ) {
+  if (isDemoMode()) {
+    return NextResponse.json({ error: "Modo Demo público: borrado de historial deshabilitado." }, { status: 403 });
+  }
   await ensureSqliteWal();
   const { id } = await context.params;
   try {
