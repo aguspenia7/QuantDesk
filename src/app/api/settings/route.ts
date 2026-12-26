@@ -30,6 +30,41 @@ function maskToken(token: string | null): string {
 }
 
 export async function GET() {
+  const demoMode = isDemoMode();
+
+  // In public DEMO_MODE, serve clean read-only defaults directly from memory (0 DB connections!)
+  if (demoMode) {
+    return NextResponse.json(
+      {
+        demoMode: true,
+        config: {
+          telegramEnabled: false,
+          telegramChatId: "",
+          hasTelegramToken: false,
+          telegramBotTokenMasked: "",
+          bybitEnabled: false,
+          bybitTestnet: true,
+          hasBybitKey: false,
+          bybitApiKeyMasked: "",
+          hasBybitSecret: false,
+          bybitApiSecretMasked: "",
+          browserNotifEnabled: true,
+          soundEnabled: true,
+          scannerEnabled: true,
+          scannerIntervalSec: 120,
+          trackerIntervalSec: 30,
+          minConfluenceScore: 65,
+          defaultRiskReward: 2.0,
+          enabledTimeframes: ["15m", "1h", "4h", "1d"],
+          lastCclRate: null,
+          lastCclUpdatedAt: null,
+        },
+        logs: [],
+      },
+      { headers: { "Cache-Control": "no-store" } },
+    );
+  }
+
   await ensureSqliteWal();
 
   const cfg = await prisma.appConfig.upsert({
@@ -50,22 +85,20 @@ export async function GET() {
     // fallback
   }
 
-  const demoMode = isDemoMode();
-
   return NextResponse.json(
     {
-      demoMode,
+      demoMode: false,
       config: {
-        telegramEnabled: demoMode ? false : cfg.telegramEnabled,
-        telegramChatId: demoMode ? "" : cfg.telegramChatId ?? "",
-        hasTelegramToken: demoMode ? false : Boolean(cfg.telegramBotToken),
-        telegramBotTokenMasked: demoMode ? "" : maskToken(cfg.telegramBotToken),
-        bybitEnabled: demoMode ? false : cfg.bybitEnabled,
-        bybitTestnet: demoMode ? true : cfg.bybitTestnet,
-        hasBybitKey: demoMode ? false : Boolean(cfg.bybitApiKey),
-        bybitApiKeyMasked: demoMode ? "" : maskToken(cfg.bybitApiKey),
-        hasBybitSecret: demoMode ? false : Boolean(cfg.bybitApiSecret),
-        bybitApiSecretMasked: demoMode ? "" : maskToken(cfg.bybitApiSecret),
+        telegramEnabled: cfg.telegramEnabled,
+        telegramChatId: cfg.telegramChatId ?? "",
+        hasTelegramToken: Boolean(cfg.telegramBotToken),
+        telegramBotTokenMasked: maskToken(cfg.telegramBotToken),
+        bybitEnabled: cfg.bybitEnabled,
+        bybitTestnet: cfg.bybitTestnet,
+        hasBybitKey: Boolean(cfg.bybitApiKey),
+        bybitApiKeyMasked: maskToken(cfg.bybitApiKey),
+        hasBybitSecret: Boolean(cfg.bybitApiSecret),
+        bybitApiSecretMasked: maskToken(cfg.bybitApiSecret),
         browserNotifEnabled: cfg.browserNotifEnabled,
         soundEnabled: cfg.soundEnabled,
         scannerEnabled: cfg.scannerEnabled,

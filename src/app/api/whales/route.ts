@@ -1,5 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { ensureSqliteWal, prisma } from "@/lib/db";
+import { isDemoMode } from "@/lib/demo";
+import { DEFAULT_ASSETS } from "@/lib/market/default-assets";
 import { getCedearInfo } from "@/lib/whales/cedear-map";
 
 export const dynamic = "force-dynamic";
@@ -52,9 +54,11 @@ export async function GET(req: NextRequest) {
     prisma.whalePortfolioHolding.findMany({
       orderBy: [{ whaleId: "asc" }, { valueUsd: "desc" }],
     }),
-    prisma.asset.findMany({
-      select: { symbol: true, market: true, baseSymbol: true, cedearRatio: true },
-    }),
+    isDemoMode()
+      ? Promise.resolve(DEFAULT_ASSETS)
+      : prisma.asset.findMany({
+          select: { symbol: true, market: true, baseSymbol: true, cedearRatio: true },
+        }),
   ]);
 
   // Map watchlist symbols & DB CEDEAR ratios for direct chart links

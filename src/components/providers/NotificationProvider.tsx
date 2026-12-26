@@ -206,6 +206,7 @@ export function NotificationProvider({ children }: { children: React.ReactNode }
   const [browserNotifEnabled, setBrowserNotifEnabled] = useState(true);
   const [soundEnabled, setSoundEnabled] = useState(true);
   const [sseConnected, setSseConnected] = useState(false);
+  const [isDemoSession, setIsDemoSession] = useState(false);
   const [lastEventSeq, setLastEventSeq] = useState(0);
   const [toasts, setToasts] = useState<ToastItem[]>([]);
   const [history, setHistory] = useState<AlertHistoryItem[]>([]);
@@ -246,6 +247,7 @@ export function NotificationProvider({ children }: { children: React.ReactNode }
       const data = await res.json();
       const b = Boolean(data?.config?.browserNotifEnabled ?? true);
       const s = Boolean(data?.config?.soundEnabled ?? true);
+      setIsDemoSession(Boolean(data?.demoMode));
       setBrowserNotifEnabled(b);
       setSoundEnabled(s);
       prefsRef.current = { browserNotifEnabled: b, soundEnabled: s };
@@ -254,15 +256,12 @@ export function NotificationProvider({ children }: { children: React.ReactNode }
     }
   }, []);
 
-  // Hydrate persistent notification history from SQLite so alerts survive reloads
+  // Hydrate persistent notification history sequentially to keep serverless Postgres connections <= 1
   const refreshHistory = useCallback(async () => {
     try {
-      const [sigRes, whaleRes] = await Promise.all([
-        fetch("/api/signals?limit=25", { cache: "no-store" }),
-        fetch("/api/whales?limit=12", { cache: "no-store" }),
-      ]);
       const items: AlertHistoryItem[] = [];
 
+      const sigRes = await fetch("/api/signals?limit=20", { cache: "no-store" });
       if (sigRes.ok) {
         const data = await sigRes.json();
         const signals = (data?.signals ?? []) as Array<
@@ -276,6 +275,7 @@ export function NotificationProvider({ children }: { children: React.ReactNode }
         }
       }
 
+      const whaleRes = await fetch("/api/whales?limit=10", { cache: "no-store" });
       if (whaleRes.ok) {
         const wData = await whaleRes.json();
         const whales = (wData?.alerts ?? []) as WhaleEventPayload[];
@@ -350,8 +350,12 @@ export function NotificationProvider({ children }: { children: React.ReactNode }
     [],
   );
 
-  // Connect to Server-Sent Events stream for real-time signal & TP/SL events
+  // Connect to Server-Sent Events stream (skipped in serverless DEMO_MODE to avoid holding lambdas open)
   useEffect(() => {
+    if (isDemoSession) {
+      setSseConnected(true);
+      return;
+    }
     let es: EventSource | null = null;
     let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
     let disposed = false;
@@ -446,7 +450,7 @@ export function NotificationProvider({ children }: { children: React.ReactNode }
       if (reconnectTimer) clearTimeout(reconnectTimer);
       es?.close();
     };
-  }, [dispatchNativeAlert, pushToast, refreshHistory]);
+  }, [dispatchNativeAlert, pushToast, refreshHistory, isDemoSession]);
 
   const markRead = useCallback(
     (alertId: string) => {

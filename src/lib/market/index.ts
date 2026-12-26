@@ -1,8 +1,10 @@
 import { ensureSqliteWal, prisma } from "@/lib/db";
+import { isDemoMode } from "@/lib/demo";
 import { AssetQuote, MarketPricesResponse, MarketType } from "@/lib/types";
 import { fetchBinanceTickers } from "./binance";
 import { TtlCache } from "./cache";
 import { calculateCedearPriceArs } from "./cedears";
+import { DEFAULT_ASSETS } from "./default-assets";
 import { getCclRate } from "./dolarapi";
 import { fetchYahooQuotes } from "./yahoo";
 
@@ -24,15 +26,25 @@ interface CachedDbAsset {
 const assetListCache = new TtlCache<CachedDbAsset[]>("db-watchlist-assets", 20_000);
 
 export async function getLiveMarketSnapshot(): Promise<MarketPricesResponse> {
-  await ensureSqliteWal();
+  let dbAssets: CachedDbAsset[] | undefined;
 
-  let dbAssets = assetListCache.get("watchlist");
-  if (!dbAssets) {
-    dbAssets = await prisma.asset.findMany({
-      where: { isWatchlist: true },
-      orderBy: [{ market: "asc" }, { symbol: "asc" }],
-    });
-    assetListCache.set("watchlist", dbAssets);
+  // In public DEMO_MODE on serverless Vercel, read the static 30-asset watchlist in memory (0 DB connections!)
+  if (isDemoMode()) {
+    dbAssets = DEFAULT_ASSETS;
+  } else {
+    await ensureSqliteWal();
+    dbAssets = assetListCache.get("watchlist");
+    if (!dbAssets) {
+      try {
+        dbAssets = await prisma.asset.findMany({
+          where: { isWatchlist: true },
+          orderBy: [{ market: "asc" }, { symbol: "asc" }],
+        });
+        assetListCache.set("watchlist", dbAssets);
+      } catch {
+        dbAssets = DEFAULT_ASSETS;
+      }
+    }
   }
 
   const cryptoSymbols = dbAssets

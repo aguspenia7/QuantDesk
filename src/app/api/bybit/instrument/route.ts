@@ -13,8 +13,14 @@ export async function GET(req: NextRequest) {
   }
 
   const demoMode = isDemoMode();
-  const cfg = await prisma.appConfig.findUnique({ where: { id: "default" } });
-  const testnet = demoMode ? false : cfg?.bybitTestnet ?? false;
+  let testnet = false;
+  let bybitConfigured = demoMode;
+
+  if (!demoMode) {
+    const cfg = await prisma.appConfig.findUnique({ where: { id: "default" } });
+    testnet = cfg?.bybitTestnet ?? false;
+    bybitConfigured = Boolean(cfg?.bybitEnabled && cfg?.bybitApiKey && cfg?.bybitApiSecret);
+  }
 
   const info = await getBybitInstrumentInfo(symbol, testnet);
   if (!info) {
@@ -29,8 +35,7 @@ export async function GET(req: NextRequest) {
       info,
       testnet: demoMode ? true : testnet,
       demoMode,
-      bybitConfigured:
-        demoMode || Boolean(cfg?.bybitEnabled && cfg?.bybitApiKey && cfg?.bybitApiSecret),
+      bybitConfigured,
     },
     { headers: { "Cache-Control": "no-store" } },
   );

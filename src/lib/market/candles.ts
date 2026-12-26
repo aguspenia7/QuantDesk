@@ -1,9 +1,11 @@
 import { ensureSqliteWal, prisma } from "@/lib/db";
+import { isDemoMode } from "@/lib/demo";
 import { computeTechnicalAnalysis, TechnicalAnalysisResult } from "@/lib/quant";
 import { Candle, MarketType, Timeframe } from "@/lib/types";
 import { fetchBinanceCandles } from "./binance";
 import { TtlCache } from "./cache";
 import { convertCandlesToCedearArs } from "./cedears";
+import { findDefaultAsset } from "./default-assets";
 import { getCclRate } from "./dolarapi";
 import { fetchYahooCandles } from "./yahoo";
 
@@ -43,28 +45,46 @@ export async function getMarketCandlesWithAnalysis(
   timeframe: Timeframe,
   requestedMode: "usd" | "ars" = "usd",
 ): Promise<MarketCandlesPayload> {
-  await ensureSqliteWal();
   const cleanSymbol = symbol.trim().toUpperCase();
 
-  let dbAsset = assetMetaCache.get(cleanSymbol);
-  if (!dbAsset) {
-    const found = await prisma.asset.findUnique({
-      where: { symbol: cleanSymbol },
-      select: {
-        id: true,
-        symbol: true,
-        displayName: true,
-        market: true,
-        baseSymbol: true,
-        cedearRatio: true,
-        currency: true,
-      },
-    });
-    if (!found) {
-      throw new Error(`Activo ${cleanSymbol} no encontrado`);
+  let dbAsset: CachedAssetMeta | undefined = assetMetaCache.get(cleanSymbol);
+
+  // Zero-DB lookup for default assets in public DEMO_MODE (eliminates serverless Postgres pool exhaustion)
+  if (!dbAsset && isDemoMode()) {
+    const def = findDefaultAsset(cleanSymbol);
+    if (def) {
+      dbAsset = def;
+      assetMetaCache.set(cleanSymbol, dbAsset);
     }
-    dbAsset = found;
-    assetMetaCache.set(cleanSymbol, dbAsset);
+  }
+
+  if (!dbAsset) {
+    await ensureSqliteWal();
+    try {
+      const found = await prisma.asset.findUnique({
+        where: { symbol: cleanSymbol },
+        select: {
+          id: true,
+          symbol: true,
+          displayName: true,
+          market: true,
+          baseSymbol: true,
+          cedearRatio: true,
+          currency: true,
+        },
+      });
+      if (found) {
+        dbAsset = found;
+        assetMetaCache.set(cleanSymbol, dbAsset);
+      }
+    } catch {
+      const fallback = findDefaultAsset(cleanSymbol);
+      if (fallback) dbAsset = fallback;
+    }
+  }
+
+  if (!dbAsset) {
+    throw new Error(`Activo ${cleanSymbol} no encontrado`);
   }
 
   const market = dbAsset.market as MarketType;

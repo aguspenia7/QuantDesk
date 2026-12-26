@@ -1,7 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { ensureSqliteWal, prisma } from "@/lib/db";
+import { isDemoMode } from "@/lib/demo";
 import { validateBinanceSymbol } from "@/lib/market/binance";
+import { DEFAULT_ASSETS } from "@/lib/market/default-assets";
 import { validateYahooSymbol } from "@/lib/market/yahoo";
 
 export const dynamic = "force-dynamic";
@@ -14,6 +16,9 @@ const createAssetSchema = z.object({
 });
 
 export async function GET() {
+  if (isDemoMode()) {
+    return NextResponse.json({ assets: DEFAULT_ASSETS });
+  }
   await ensureSqliteWal();
   const assets = await prisma.asset.findMany({
     orderBy: [{ market: "asc" }, { symbol: "asc" }],
@@ -22,6 +27,12 @@ export async function GET() {
 }
 
 export async function POST(req: NextRequest) {
+  if (isDemoMode()) {
+    return NextResponse.json(
+      { error: "Modo Demo público: el alta de nuevos activos está deshabilitada." },
+      { status: 403 },
+    );
+  }
   await ensureSqliteWal();
   try {
     const body = await req.json();
