@@ -414,6 +414,12 @@ export function BybitFollowModal({ signal, onClose, onExecuted }: BybitFollowMod
                 </div>
               </div>
             </div>
+            <div className="mt-3 flex items-center gap-1.5 border-t border-zinc-800/70 pt-2.5 text-[11px] text-zinc-400">
+              <ShieldCheck className="h-3.5 w-3.5 shrink-0 text-emerald-400" />
+              <span>
+                <b>Protección por invalidación activa:</b> si una vela posterior cierra contradiciendo esta señal, tu posición en Bybit se cierra automáticamente (<code className="font-mono">reduceOnly</code>).
+              </span>
+            </div>
           </div>
 
           {/* Warnings / Validation */}

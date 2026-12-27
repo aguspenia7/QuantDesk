@@ -819,18 +819,23 @@ export function MyTradesClient() {
                                 ? "bg-amber-500/15 text-amber-400"
                                 : ord.status === "FAILED"
                                   ? "bg-rose-500/15 text-rose-400"
-                                  : "bg-emerald-500/15 text-emerald-400"
+                                  : ord.status === "CLOSED_INVALIDATED"
+                                    ? "bg-orange-500/15 text-orange-400"
+                                    : "bg-emerald-500/15 text-emerald-400"
                             }`}
                             title={ord.error || undefined}
                           >
                             {ord.status === "OPEN" && <Activity className="h-3 w-3" />}
                             {ord.status === "CLOSED" && <CheckCircle2 className="h-3 w-3" />}
+                            {ord.status === "CLOSED_INVALIDATED" && <AlertTriangle className="h-3 w-3" />}
                             {ord.status === "FAILED" && <XCircle className="h-3 w-3" />}
                             {ord.status === "OPEN"
                               ? "ABIERTA"
                               : ord.status === "FAILED"
                                 ? "FALLIDA"
-                                : "CERRADA"}
+                                : ord.status === "CLOSED_INVALIDATED"
+                                  ? "AUTO-CERRADA"
+                                  : "CERRADA"}
                           </span>
                         </td>
                       </tr>

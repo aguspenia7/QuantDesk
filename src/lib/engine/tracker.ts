@@ -1,4 +1,9 @@
 import { ensureSqliteWal, prisma } from "@/lib/db";
+import { isDemoMode } from "@/lib/demo";
+import {
+  closeBybitLinearPosition,
+  getBybitOpenPositions,
+} from "@/lib/bybit/client";
 import { getLiveMarketSnapshot } from "@/lib/market";
 import { fetchBinanceCandles } from "@/lib/market/binance";
 import { calculateCedearPriceArs } from "@/lib/market/cedears";
@@ -205,6 +210,79 @@ export async function trackActiveSignals(): Promise<TrackResult> {
     }
     if (invalidationReason) {
       reasons = [invalidationReason, ...reasons];
+    }
+
+    // 4. AUTO-CLOSE IN BYBIT: if the signal was INVALIDATED and the user followed THIS signal in Bybit,
+    // automatically submit a reduceOnly market close so the user exits early before hitting full SL!
+    if (newStatus === "INVALIDATED" && sig.market === "CRYPTO") {
+      try {
+        const followedOrders = await prisma.bybitOrder.findMany({
+          where: {
+            signalId: sig.id,
+            status: { in: ["SUBMITTED", "SIMULATED"] },
+          },
+          orderBy: { createdAt: "desc" },
+        });
+
+        if (followedOrders.length > 0) {
+          if (isDemoMode()) {
+            await prisma.bybitOrder.updateMany({
+              where: { id: { in: followedOrders.map((o) => o.id) } },
+              data: { status: "CLOSED_INVALIDATED" },
+            });
+            reasons = [
+              "⚡ Posición Demo en Bybit cerrada automáticamente por invalidación",
+              ...reasons,
+            ];
+          } else if (
+            config?.bybitEnabled &&
+            config.bybitApiKey &&
+            config.bybitApiSecret
+          ) {
+            const creds = {
+              apiKey: config.bybitApiKey,
+              apiSecret: config.bybitApiSecret,
+              testnet: config.bybitTestnet,
+            };
+            const openPositions = await getBybitOpenPositions(creds);
+            const expectedSide = isShort ? "Sell" : "Buy";
+            const livePos = openPositions.find(
+              (p) => p.symbol === sig.symbol && p.side === expectedSide && p.size > 0,
+            );
+
+            if (livePos) {
+              const closeRes = await closeBybitLinearPosition(creds, {
+                symbol: livePos.symbol,
+                positionSide: expectedSide,
+                qty: String(livePos.size),
+              });
+              if (closeRes.ok) {
+                await prisma.bybitOrder.updateMany({
+                  where: { id: { in: followedOrders.map((o) => o.id) } },
+                  data: { status: "CLOSED_INVALIDATED", error: null },
+                });
+                reasons = [
+                  `⚡ Posición ${sig.type} en Bybit cerrada automáticamente (reduceOnly · ID ${closeRes.orderId || "OK"})`,
+                  ...reasons,
+                ];
+              } else {
+                reasons = [
+                  `⚠️ No se pudo auto-cerrar en Bybit (${closeRes.error || "error de red"}) — cerrala manualmente`,
+                  ...reasons,
+                ];
+              }
+            } else {
+              // Position was already closed manually or by TP/SL on Bybit
+              await prisma.bybitOrder.updateMany({
+                where: { id: { in: followedOrders.map((o) => o.id) } },
+                data: { status: "CLOSED_INVALIDATED" },
+              });
+            }
+          }
+        }
+      } catch {
+        // Non-fatal: still finalize signal invalidation and notify user
+      }
     }
 
     const updated = await prisma.signal.update({
