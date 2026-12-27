@@ -105,20 +105,29 @@ export function formatNewSignalTelegramHtml(signal: SignalEventPayload): string 
 
 export function formatClosedSignalTelegramHtml(signal: SignalEventPayload): string {
   const won = signal.status === "WON";
-  const emoji = won ? "✅" : "❌";
-  const label = won ? "TAKE PROFIT ALCANZADO (GANADA)" : "STOP LOSS ALCANZADO (PERDIDA)";
+  const invalidated = signal.status === "INVALIDATED";
+  const emoji = won ? "✅" : invalidated ? "⚠️" : "❌";
+  const label = won
+    ? "TAKE PROFIT ALCANZADO (GANADA)"
+    : invalidated
+      ? "SEÑAL INVALIDADA (CIERRE DE VELA CONTRARIO)"
+      : "STOP LOSS ALCANZADO (PERDIDA)";
   const cur = signal.currency as "USDT" | "USD" | "ARS";
   const pnl =
     typeof signal.pnlPercent === "number"
       ? `${signal.pnlPercent >= 0 ? "+" : ""}${signal.pnlPercent.toFixed(2)}%`
       : "—";
 
-  return [
+  const lines = [
     `${emoji} <b>${label}</b>`,
     `📌 Activo: <b>${escapeHtml(signal.symbol)}</b> (${escapeHtml(signal.type)} · ${escapeHtml(signal.timeframe)})`,
     `🎯 Entrada: <code>${escapeHtml(formatPrice(signal.entryPrice, cur))}</code> → Cierre: <code>${escapeHtml(formatPrice(signal.exitPrice ?? signal.entryPrice, cur))} ${cur}</code>`,
     `📈 Resultado: <b>${pnl}</b>`,
-  ].join("\n");
+  ];
+  if (invalidated && signal.reasons?.[0]) {
+    lines.push(`🔎 Motivo: ${escapeHtml(signal.reasons[0])}`);
+  }
+  return lines.join("\n");
 }
 
 function escapeHtml(text: string): string {

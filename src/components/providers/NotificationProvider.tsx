@@ -161,6 +161,7 @@ function buildCreatedItem(sig: SignalEventPayload): AlertHistoryItem {
 function buildClosedItem(sig: SignalEventPayload, closedAtIso?: string): AlertHistoryItem {
   const cur = (sig.currency || "USD") as "USDT" | "USD" | "ARS";
   const won = sig.status === "WON";
+  const invalidated = sig.status === "INVALIDATED";
   const pnl =
     typeof sig.pnlPercent === "number"
       ? `${sig.pnlPercent >= 0 ? "+" : ""}${sig.pnlPercent.toFixed(2)}%`
@@ -182,8 +183,14 @@ function buildClosedItem(sig: SignalEventPayload, closedAtIso?: string): AlertHi
     pnlPercent: sig.pnlPercent,
     currency: cur,
     reasons: sig.reasons ?? [],
-    title: `${won ? "TP Alcanzado (Ganada)" : "SL Alcanzado (Perdida)"}: ${sig.symbol}`,
-    subtitle: `${sig.type} (${sig.timeframe}) cerrada en ${formatPrice(sig.exitPrice ?? sig.entryPrice, cur)} ${pnl ? `(${pnl})` : ""}`,
+    title: won
+      ? `TP Alcanzado (Ganada): ${sig.symbol}`
+      : invalidated
+        ? `Señal Invalidada: ${sig.symbol} (${sig.timeframe})`
+        : `SL Alcanzado (Perdida): ${sig.symbol}`,
+    subtitle: invalidated
+      ? `${sig.reasons?.[0] || "Cierre de vela contradijo la tesis"} · Salida ${formatPrice(sig.exitPrice ?? sig.entryPrice, cur)} ${pnl ? `(${pnl})` : ""}`
+      : `${sig.type} (${sig.timeframe}) cerrada en ${formatPrice(sig.exitPrice ?? sig.entryPrice, cur)} ${pnl ? `(${pnl})` : ""}`,
     variant: won ? "won" : "lost",
     timestamp: closedAtIso || new Date().toISOString(),
   };
@@ -286,7 +293,10 @@ export function NotificationProvider({ children }: { children: React.ReactNode }
           SignalEventPayload & { closedAt?: string | null }
         >;
         for (const sig of signals) {
-          if ((sig.status === "WON" || sig.status === "LOST") && sig.closedAt) {
+          if (
+            (sig.status === "WON" || sig.status === "LOST" || sig.status === "INVALIDATED") &&
+            sig.closedAt
+          ) {
             items.push(buildClosedItem(sig, sig.closedAt));
           }
           items.push(buildCreatedItem(sig));

@@ -1,26 +1,43 @@
 import { ensureSqliteWal, prisma } from "@/lib/db";
 import { getLiveMarketSnapshot } from "@/lib/market";
+import { fetchBinanceCandles } from "@/lib/market/binance";
+import { calculateCedearPriceArs } from "@/lib/market/cedears";
+import { fetchYahooCandles } from "@/lib/market/yahoo";
+import { checkSignalInvalidation } from "@/lib/quant/invalidation";
 import {
   formatClosedSignalTelegramHtml,
   sendTelegramMessage,
 } from "@/lib/notifications/telegram";
+import { MarketType, Timeframe } from "@/lib/types";
 import { publishTerminalEvent, SignalEventPayload } from "./event-bus";
 
 export interface TrackResult {
   checkedCount: number;
   closedSignals: SignalEventPayload[];
+  invalidatedCount: number;
   trackedAt: string;
 }
 
+// Throttle structural candle checks per (symbol:timeframe) so 30s price ticks don't hammer candle APIs
+const lastCandleCheckMap = new Map<string, number>();
+const CANDLE_CHECK_INTERVAL_MS = 55_000;
+
 /**
- * Evaluates all ACTIVE signals against live market prices.
- * Marks a signal as WON when Take Profit is reached or LOST when Stop Loss is reached.
+ * Evaluates all ACTIVE signals against:
+ * 1. Live market prices (Take Profit -> WON, Stop Loss -> LOST).
+ * 2. BTC correlation contradictions (closes altcoin signals that contradict an active BTCUSDT signal).
+ * 3. Closed-candle thesis invalidation (e.g. LONG fired above EMA200 and a subsequent candle CLOSED below EMA200 -> INVALIDATED).
  */
 export async function trackActiveSignals(): Promise<TrackResult> {
   await ensureSqliteWal();
 
   const activeSignals = await prisma.signal.findMany({
     where: { status: "ACTIVE" },
+    include: {
+      asset: {
+        select: { baseSymbol: true, cedearRatio: true },
+      },
+    },
   });
 
   const trackedAt = new Date().toISOString();
@@ -29,7 +46,7 @@ export async function trackActiveSignals(): Promise<TrackResult> {
       kind: "engine_status",
       data: { lastTrackAt: trackedAt, closedCount: 0 },
     });
-    return { checkedCount: 0, closedSignals: [], trackedAt };
+    return { checkedCount: 0, closedSignals: [], invalidatedCount: 0, trackedAt };
   }
 
   const snapshot = await getLiveMarketSnapshot();
@@ -39,17 +56,34 @@ export async function trackActiveSignals(): Promise<TrackResult> {
       priceBySymbol.set(asset.symbol, asset.price);
     }
   }
+  const cclRate = snapshot.ccl?.venta ?? null;
+
+  // Map active BTCUSDT signals by timeframe to detect altcoin contradictions
+  const activeBtcByTf = new Map<string, { type: string; createdAtMs: number }>();
+  for (const s of activeSignals) {
+    if (s.symbol === "BTCUSDT") {
+      activeBtcByTf.set(s.timeframe, { type: s.type, createdAtMs: s.createdAt.getTime() });
+    }
+  }
 
   const config = await prisma.appConfig.findUnique({ where: { id: "default" } });
   const closedSignals: SignalEventPayload[] = [];
+  let invalidatedCount = 0;
+
+  // Deduplicate candle fetches within this tick
+  const candleFetchMemo = new Map<string, Promise<Awaited<ReturnType<typeof fetchYahooCandles>>>>();
+  const nowMs = Date.now();
 
   for (const sig of activeSignals) {
     const currentPrice = priceBySymbol.get(sig.symbol);
     if (currentPrice === undefined) continue;
 
     const isShort = sig.type === "SHORT";
-    let newStatus: "WON" | "LOST" | null = null;
+    let newStatus: "WON" | "LOST" | "INVALIDATED" | null = null;
+    let exitPrice = currentPrice;
+    let invalidationReason: string | null = null;
 
+    // 1. Check live TP / SL hit first
     if (isShort) {
       if (currentPrice <= sig.takeProfit) newStatus = "WON";
       else if (currentPrice >= sig.stopLoss) newStatus = "LOST";
@@ -58,29 +92,131 @@ export async function trackActiveSignals(): Promise<TrackResult> {
       else if (currentPrice <= sig.stopLoss) newStatus = "LOST";
     }
 
+    // 2. Check BTC leader contradiction for active Crypto Altcoin signals
+    if (!newStatus && sig.market === "CRYPTO" && sig.symbol !== "BTCUSDT") {
+      const btcSig = activeBtcByTf.get(sig.timeframe);
+      if (btcSig) {
+        const btcIsShort = btcSig.type === "SHORT";
+        if (btcIsShort !== isShort) {
+          newStatus = "INVALIDATED";
+          exitPrice = currentPrice;
+          invalidationReason = `Invalidada: BTCUSDT activó señal ${btcSig.type} en ${sig.timeframe} (contradice ${sig.type} en ${sig.symbol})`;
+        }
+      }
+    }
+
+    // 3. Check subsequent CLOSED candle thesis invalidation (e.g. closed back across EMA 200 / opposite BOS)
+    if (!newStatus) {
+      const tf = sig.timeframe as Timeframe;
+      const market = sig.market as MarketType;
+      const ticker =
+        market === "CEDEAR"
+          ? sig.asset.baseSymbol || sig.symbol.replace(".CEDEAR", "")
+          : sig.symbol;
+      const memoKey = `${market === "CRYPTO" ? "CRYPTO" : "USA"}:${ticker}:${tf}`;
+      const lastChecked = lastCandleCheckMap.get(memoKey) ?? 0;
+
+      if (nowMs - lastChecked >= CANDLE_CHECK_INTERVAL_MS) {
+        if (!candleFetchMemo.has(memoKey)) {
+          candleFetchMemo.set(
+            memoKey,
+            market === "CRYPTO"
+              ? fetchBinanceCandles(sig.symbol, tf, 260)
+              : fetchYahooCandles(ticker, tf, 260),
+          );
+        }
+
+        try {
+          const candles = await candleFetchMemo.get(memoKey)!;
+          lastCandleCheckMap.set(memoKey, nowMs);
+
+          if (candles && candles.length >= 35) {
+            let parsedReasons: string[] = [];
+            let parsedSnap: {
+              ema200?: number | null;
+              wma200?: number | null;
+              poc?: number | null;
+              val?: number | null;
+              vah?: number | null;
+              underlyingUsdEntry?: number | null;
+            } = {};
+            try {
+              parsedReasons = JSON.parse(sig.reasons) as string[];
+            } catch {
+              parsedReasons = [];
+            }
+            try {
+              parsedSnap = JSON.parse(sig.indicatorsSnapshot) as typeof parsedSnap;
+            } catch {
+              parsedSnap = {};
+            }
+
+            const entryForEval =
+              market === "CEDEAR" && typeof parsedSnap.underlyingUsdEntry === "number"
+                ? parsedSnap.underlyingUsdEntry
+                : sig.entryPrice;
+
+            const inv = checkSignalInvalidation(
+              {
+                type: sig.type as "COMPRA" | "LONG" | "SHORT",
+                timeframe: tf,
+                entryPrice: entryForEval,
+                candleTimestampSec: Math.floor(sig.candleTimestamp.getTime() / 1000),
+                reasons: parsedReasons,
+                snapshot: parsedSnap,
+              },
+              candles,
+              market,
+            );
+
+            if (inv.invalidated && inv.reason) {
+              newStatus = "INVALIDATED";
+              invalidationReason = inv.reason;
+              if (inv.closePrice !== null) {
+                exitPrice =
+                  market === "CEDEAR" && cclRate && sig.asset.cedearRatio
+                    ? Number(
+                        calculateCedearPriceArs(inv.closePrice, cclRate, sig.asset.cedearRatio).toFixed(2),
+                      )
+                    : inv.closePrice;
+              }
+            }
+          }
+        } catch {
+          // Resilient: keep signal active if candle fetch transiently fails
+        }
+      }
+    }
+
     if (!newStatus) continue;
 
+    if (newStatus === "INVALIDATED") invalidatedCount += 1;
+
     const rawPnlPct = isShort
-      ? ((sig.entryPrice - currentPrice) / sig.entryPrice) * 100
-      : ((currentPrice - sig.entryPrice) / sig.entryPrice) * 100;
+      ? ((sig.entryPrice - exitPrice) / sig.entryPrice) * 100
+      : ((exitPrice - sig.entryPrice) / sig.entryPrice) * 100;
     const pnlPercent = Number(rawPnlPct.toFixed(2));
+
+    let reasons: string[] = [];
+    try {
+      reasons = JSON.parse(sig.reasons) as string[];
+    } catch {
+      reasons = [];
+    }
+    if (invalidationReason) {
+      reasons = [invalidationReason, ...reasons];
+    }
 
     const updated = await prisma.signal.update({
       where: { id: sig.id },
       data: {
         status: newStatus,
-        exitPrice: currentPrice,
+        exitPrice,
         pnlPercent,
+        reasons: JSON.stringify(reasons),
         closedAt: new Date(),
       },
     });
-
-    let reasons: string[] = [];
-    try {
-      reasons = JSON.parse(updated.reasons) as string[];
-    } catch {
-      reasons = [];
-    }
 
     const payload: SignalEventPayload = {
       id: updated.id,
@@ -117,6 +253,7 @@ export async function trackActiveSignals(): Promise<TrackResult> {
   return {
     checkedCount: activeSignals.length,
     closedSignals,
+    invalidatedCount,
     trackedAt,
   };
 }

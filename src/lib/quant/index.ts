@@ -134,6 +134,7 @@ export function computeTechnicalAnalysis(candles: Candle[]): TechnicalAnalysisRe
 }
 
 export * from "./indicators";
+export * from "./invalidation";
 export * from "./smc";
 export * from "./support-resistance";
 export * from "./volume-profile";

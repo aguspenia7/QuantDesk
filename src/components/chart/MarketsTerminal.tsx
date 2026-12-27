@@ -42,7 +42,7 @@ interface AssetSignalRecord {
   market: MarketType;
   timeframe: Timeframe;
   type: "COMPRA" | "LONG" | "SHORT";
-  status: "ACTIVE" | "WON" | "LOST" | "CANCELLED";
+  status: "ACTIVE" | "WON" | "LOST" | "CANCELLED" | "INVALIDATED";
   score: number;
   entryPrice: number;
   stopLoss: number;
@@ -928,7 +928,9 @@ export function MarketsTerminal() {
                                   ? "bg-rose-500/15 text-rose-400"
                                   : sig.status === "ACTIVE"
                                     ? "bg-amber-500/15 text-amber-400"
-                                    : "surface-subtle text-muted"
+                                    : sig.status === "INVALIDATED"
+                                      ? "bg-orange-500/15 text-orange-400"
+                                      : "surface-subtle text-muted"
                             }`}
                           >
                             {sig.status === "WON" && <CheckCircle2 className="h-3 w-3" />}
@@ -939,7 +941,9 @@ export function MarketsTerminal() {
                                 ? `Ganada ${formatPercent(sig.pnlPercent)}`
                                 : sig.status === "LOST"
                                   ? `Perdida ${formatPercent(sig.pnlPercent)}`
-                                  : "Cancelada"}
+                                  : sig.status === "INVALIDATED"
+                                    ? `Invalidada ${formatPercent(sig.pnlPercent)}`
+                                    : "Cancelada"}
                           </span>
                           <span className="text-muted">{formatTimeAgo(sig.createdAt)}</span>
                         </div>

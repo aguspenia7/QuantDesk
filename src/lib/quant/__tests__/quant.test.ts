@@ -9,6 +9,7 @@ import {
   calculateRSI,
   calculateVolumeProfile,
   calculateWMA,
+  checkSignalInvalidation,
   computeTechnicalAnalysis,
   detectSupportResistance,
 } from "../index";
@@ -238,5 +239,56 @@ describe("Quant Indicators & Smart Money (SMC) Engine", () => {
     expect(vp!.vah).toBeGreaterThan(vp!.poc);
     expect(vp!.val).toBeLessThan(vp!.poc);
     expect(vp!.bins.some((b) => b.isPoc)).toBe(true);
+  });
+
+  it("invalidates an active LONG signal when a subsequent candle closes below EMA 200", () => {
+    // 220 bars hovering steadily around 100 -> EMA200 ~ 100
+    const closes = Array.from({ length: 220 }, () => 100);
+    // Bar 220 triggers LONG above EMA200 (103)
+    closes.push(103);
+    // Subsequent closed bar 221 drops and closes cleanly below EMA200 (97)
+    closes.push(97);
+    const candles = makeCandles(closes, 0.8);
+
+    const signalCandleTime = candles[220].time;
+    const inv = checkSignalInvalidation(
+      {
+        type: "LONG",
+        timeframe: "1h",
+        entryPrice: 103,
+        candleTimestampSec: signalCandleTime,
+        reasons: ["Tendencia alcista alineada: precio sobre EMA 50, EMA 200 y WMA 200"],
+        snapshot: { ema200: 100, wma200: 100 },
+      },
+      candles,
+      "CRYPTO",
+      { useClosedCandle: false },
+    );
+
+    expect(inv.invalidated).toBe(true);
+    expect(inv.reason).toContain("EMA 200");
+    expect(inv.closePrice).toBe(97);
+  });
+
+  it("keeps an active LONG signal open while subsequent candles stay above EMA 200", () => {
+    const closes = Array.from({ length: 220 }, () => 100);
+    closes.push(103, 103.5);
+    const candles = makeCandles(closes, 0.5);
+
+    const inv = checkSignalInvalidation(
+      {
+        type: "LONG",
+        timeframe: "1h",
+        entryPrice: 103,
+        candleTimestampSec: candles[220].time,
+        reasons: ["Tendencia alcista alineada: precio sobre EMA 50, EMA 200 y WMA 200"],
+        snapshot: { ema200: 100, wma200: 100 },
+      },
+      candles,
+      "CRYPTO",
+      { useClosedCandle: false },
+    );
+
+    expect(inv.invalidated).toBe(false);
   });
 });

@@ -33,7 +33,7 @@ export interface SignalRecord {
   market: "CRYPTO" | "USA" | "CEDEAR";
   timeframe: "1m" | "5m" | "15m" | "1h" | "4h" | "1d";
   type: "COMPRA" | "LONG" | "SHORT";
-  status: "ACTIVE" | "WON" | "LOST" | "CANCELLED";
+  status: "ACTIVE" | "WON" | "LOST" | "CANCELLED" | "INVALIDATED";
   score: number;
   entryPrice: number;
   stopLoss: number;
@@ -437,6 +437,7 @@ export function DashboardClient() {
               <option value="ACTIVE">Activas</option>
               <option value="WON">Ganadas (TP)</option>
               <option value="LOST">Perdidas (SL)</option>
+              <option value="INVALIDATED">Invalidadas</option>
               <option value="CANCELLED">Canceladas</option>
             </select>
 
@@ -593,7 +594,9 @@ export function DashboardClient() {
                                   ? "bg-rose-500/15 text-rose-400"
                                   : sig.status === "ACTIVE"
                                     ? "bg-amber-500/15 text-amber-300"
-                                    : "bg-zinc-800 text-zinc-400"
+                                    : sig.status === "INVALIDATED"
+                                      ? "bg-orange-500/15 text-orange-400"
+                                      : "bg-zinc-800 text-zinc-400"
                             }`}
                           >
                             {sig.status === "ACTIVE"
@@ -602,7 +605,9 @@ export function DashboardClient() {
                                 ? "GANADA"
                                 : sig.status === "LOST"
                                   ? "PERDIDA"
-                                  : "CANCELADA"}
+                                  : sig.status === "INVALIDATED"
+                                    ? "INVALIDADA"
+                                    : "CANCELADA"}
                           </span>
                         </td>
                         <td className="px-4 py-2.5 text-right">

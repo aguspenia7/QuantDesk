@@ -59,7 +59,7 @@ export async function GET(req: NextRequest) {
       const pnl = s.pnlPercent ?? 0;
       grossLossPnl += Math.abs(Math.min(0, pnl));
       totalClosedPnl += pnl;
-    } else if (s.status === "CANCELLED") {
+    } else if (s.status === "CANCELLED" || s.status === "INVALIDATED") {
       cancelled += 1;
     }
   }

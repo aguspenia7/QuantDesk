@@ -1,7 +1,7 @@
 export type MarketType = "CRYPTO" | "USA" | "CEDEAR";
 export type Timeframe = "1m" | "5m" | "15m" | "1h" | "4h" | "1d";
 export type SignalType = "COMPRA" | "LONG" | "SHORT";
-export type SignalStatus = "ACTIVE" | "WON" | "LOST" | "CANCELLED";
+export type SignalStatus = "ACTIVE" | "WON" | "LOST" | "CANCELLED" | "INVALIDATED";
 
 export interface Candle {
   time: number; // Unix timestamp in seconds (TradingView lightweight-charts format)
