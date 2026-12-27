@@ -137,6 +137,7 @@ export * from "./backtest";
 export * from "./equity-investment";
 export * from "./indicators";
 export * from "./invalidation";
+export * from "./portfolio-sim";
 export * from "./smc";
 export * from "./support-resistance";
 export * from "./volume-profile";

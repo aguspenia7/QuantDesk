@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import {
   BarChart3,
   Bell,
+  Briefcase,
   FlaskConical,
   Landmark,
   LayoutDashboard,
@@ -33,7 +34,8 @@ const NAV_COMMANDS: CommandItem[] = [
   { id: "nav-home", label: "Resumen & Rendimiento", sublabel: "Panel principal y tasa de aciertos", href: "/", category: "NAV" },
   { id: "nav-markets", label: "Gráficos en Vivo", sublabel: "Velas TradingView, Volume Profile y SMC", href: "/markets", category: "NAV" },
   { id: "nav-signals", label: "Radar de Señales", sublabel: "Futuros Perpetuos Bybit e Inversión Macro en Acciones", href: "/signals", category: "NAV" },
-  { id: "nav-backtest", label: "Simulador de Backtesting", sublabel: "Probar estrategia SMC en datos históricos", href: "/backtest", category: "NAV" },
+  { id: "nav-backtest", label: "Backtest & Top Win Rate", sublabel: "Ranking de futuros con mayor Win Rate y simulador", href: "/backtest", category: "NAV" },
+  { id: "nav-portfolio", label: "Cartera Simulada (USD / CEDEARs)", sublabel: "Simular $10K USD o $10M ARS en 30d, 2m, 6m y 1 año", href: "/portfolio", category: "NAV" },
   { id: "nav-trades", label: "Mis Operaciones & Cuenta Bybit", sublabel: "Saldo disponible, PyG en vivo y calculadora de riesgo", href: "/trades", category: "NAV" },
   { id: "nav-news", label: "Noticias de Mercado (Wire)", sublabel: "Titulares en español de Crypto, USA y CEDEARs", href: "/news", category: "NAV" },
   { id: "nav-whales", label: "Ballenas & Portafolios 13F", sublabel: "Mega-órdenes >= $10M USD", href: "/whales", category: "NAV" },
@@ -147,6 +149,8 @@ export function CommandPalette({
         return <Bell className="h-4 w-4 text-amber-400" />;
       case "nav-backtest":
         return <FlaskConical className="h-4 w-4 text-violet-400" />;
+      case "nav-portfolio":
+        return <Briefcase className="h-4 w-4 text-amber-400" />;
       case "nav-trades":
         return <Wallet className="h-4 w-4 text-emerald-400" />;
       case "nav-news":

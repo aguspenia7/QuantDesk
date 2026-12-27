@@ -12,6 +12,8 @@ export interface BacktestOptions {
   maxEvalBars?: number;
   /** Evaluate new entries every N bars when flat (1 = every bar; SL/TP always checked every bar) */
   entryStep?: number;
+  /** Restrict simulation to bullish / long-only entries (e.g., Spot Equities & CEDEARs) */
+  longOnly?: boolean;
 }
 
 export interface BacktestTrade {
@@ -83,6 +85,7 @@ export function runWalkForwardBacktest(
     enableInvalidation = true,
     maxEvalBars = 2500,
     entryStep = 1,
+    longOnly = false,
   } = options;
 
   const WARMUP = Math.min(205, Math.max(60, Math.floor(candles.length * 0.2)));
@@ -217,7 +220,7 @@ export function runWalkForwardBacktest(
         useClosedCandle: false,
       });
 
-      if (ev.best && ev.best.triggered) {
+      if (ev.best && ev.best.triggered && (!longOnly || ev.best.direction === "BULLISH")) {
         const riskDist = Math.abs(ev.best.entryPrice - ev.best.stopLoss);
         if (riskDist > 0) {
           openPos = {

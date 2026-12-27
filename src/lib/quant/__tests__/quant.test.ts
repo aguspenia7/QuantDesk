@@ -13,7 +13,9 @@ import {
   computeTechnicalAnalysis,
   detectSupportResistance,
   evaluateEquityInvestment,
+  runOpportunityPortfolioSimulation,
   runWalkForwardBacktest,
+  scanMacroOpportunitiesForAsset,
 } from "../index";
 import { evaluateConfluenceSignal } from "../signals";
 
@@ -343,5 +345,60 @@ describe("Quant Indicators & Smart Money (SMC) Engine", () => {
     expect(bt.equityCurve.length).toBeGreaterThan(2);
     expect(bt.finalEquity).toBeGreaterThan(0);
     expect(bt.maxDrawdownPct).toBeGreaterThanOrEqual(0);
+  });
+
+  it("simulates Opportunity-Driven Buy & Hold portfolios in USD ($10K) and CEDEARs ($10M ARS)", () => {
+    const now = 1_760_000_000;
+    // Build 320 daily candles for NVDA: rallies to 160, crashes to 118 (~26% drawdown, 52w floor), then rallies to 175
+    const closes: number[] = [];
+    for (let i = 0; i < 180; i++) closes.push(125 + i * 0.2); // up to ~161
+    for (let i = 0; i < 40; i++) closes.push(160 - i * 1.05); // crash down to ~119
+    for (let i = 0; i < 100; i++) closes.push(119 + i * 0.56); // strong recovery up to ~175
+
+    const dailyCandles: Candle[] = closes.map((close, idx) => ({
+      time: now - (closes.length - 1 - idx) * 86_400,
+      open: idx === 0 ? close : closes[idx - 1],
+      high: close + 1.5,
+      low: Math.max(10, close - 1.5),
+      close,
+      volume: 15_000,
+    }));
+
+    const assetInput = {
+      symbol: "NVDA.CEDEAR",
+      displayName: "NVIDIA CEDEAR",
+      market: "CEDEAR" as const,
+      cedearRatio: 24,
+      dailyCandles,
+    };
+
+    const opps = scanMacroOpportunitiesForAsset(assetInput, {
+      lookbackDays: 365,
+      minScore: 55,
+      cooldownDays: 25,
+      nowSec: now,
+    });
+
+    expect(opps.length).toBeGreaterThanOrEqual(1);
+    expect(opps[0].buyPriceUsd).toBeLessThan(145);
+
+    const periods = runOpportunityPortfolioSimulation([assetInput], opps, {
+      mode: "CEDEARS_ARS",
+      initialCapital: 10_000_000,
+      cclRate: 1200,
+      tranchePct: 20,
+      minOpportunityScore: 55,
+      feeBuyPct: 0.5,
+      nowSec: now,
+    });
+
+    expect(periods).toHaveLength(5);
+    const p365 = periods.find((p) => p.key === "365d")!;
+    expect(p365.currency).toBe("ARS");
+    expect(p365.opportunitiesCaptured).toBeGreaterThanOrEqual(1);
+    expect(p365.cashRemaining).toBeGreaterThan(0); // Did NOT deploy 100% blindly on day 1
+    expect(p365.finalValue).toBeGreaterThan(10_000_000); // Held NVDA through the rally!
+    expect(p365.lots[0].status).toBe("MANTENIENDO");
+    expect(p365.lots[0].pnlPct).toBeGreaterThan(15);
   });
 });

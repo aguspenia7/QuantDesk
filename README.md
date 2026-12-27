@@ -50,7 +50,7 @@ Aplicación web full-stack de análisis financiero en tiempo real diseñada con 
 - **Acciones Reales USA & CEDEARs Argentina:** 43 Acciones USA + 27 CEDEARs con valuación sintética en ARS combinando el subyacente de EE. UU. y el **Dólar CCL** en vivo ([DolarAPI](https://dolarapi.com)). Incluye **switcher instantáneo en el gráfico** para pasar en 1 clic entre **Acción Real ↔ Futuro Perpetuo Bybit ↔ CEDEAR**, **⭐ Favoritos** y **buscador rápido `Ctrl + K`**.
 
 ### 2. Gráficos TradingView + Motor Cuantitativo & Smart Money (SMC)
-- Implementado en TypeScript puro y cubierto con **19 tests unitarios en Vitest** (`src/lib/quant/` y `src/lib/news/`):
+- Implementado en TypeScript puro y cubierto con **20 tests unitarios en Vitest** (`src/lib/quant/` y `src/lib/news/`):
   - **Tendencia:** `EMA 50`, `EMA 200` y `WMA 200`
   - **Smart Money Concepts (`smc.ts`):** detección algorítmica de **BOS** (*Break of Structure*), **CHoCH** (*Change of Character*), **FVG** / **IFVG**, **Liquidity Sweeps** y patrones institucionales de vela para filtrar entradas de alta precisión
   - **Momentum y Fuerza:** **RSI (14)** de Wilder en subpanel sincronizado, **MACD (12, 26, 9)**, **ADX (14)** y volumen relativo institucional
@@ -61,7 +61,8 @@ Aplicación web full-stack de análisis financiero en tiempo real diseñada con 
 ### 3. Dos Motores Separados + Simulador de Backtesting Walk-Forward (`/backtest`)
 - **Futuros Perpetuos (Crypto & Acciones):** motor táctico SMC (`≥ 82/100`) con **filtro anti-contradicción con líder (`BTCUSDT` / `SPY-PERP`)**, **invalidación automática en cierre de vela** y **auto-cierre `reduceOnly` en Bybit** si seguiste una señal que luego se invalida.
 - **Acciones Reales & CEDEARs:** motor Macro Diario/Semanal (`equity-investment.ts`) que evalúa valuación en rango de **52 semanas**, grandes soportes/resistencias macro y propone **rangos concretos de compra/venta** en USD y ARS con tesis redactada en español.
-- **Ranking Top Win Rate (Futuros) & Simulador Backtest (`/backtest`):** escanea automáticamente los futuros perpetuos (Crypto y Acciones) en `15m`, `1h` y `4h` para rankear los combos con mayor tasa de aciertos (ej. `NVDA-PERP 1h`, `META-PERP 15m`), y permite simular cualquier activo barra por barra sin *look-ahead bias* con **Curva de Capital (Equity Curve)**, Win Rate, Profit Factor y Max Drawdown.
+- **Ranking Top Win Rate (Futuros) & Simulador Backtest (`/backtest`):** escanea automáticamente los futuros perpetuos (Crypto y Acciones) sobre hasta 2 años de historial real (1.500–3.400 velas) para rankear por **Win Rate Validado (Wilson Score)**, y permite simular cualquier activo barra por barra sin *look-ahead bias* con **Curva de Capital (Equity Curve)**, Profit Factor y Max Drawdown.
+- **Cartera Simulada de Oportunidades (`/portfolio`):** arranca 100% en liquidez (ej. \$10.000 USD en Acciones USA / Global o \$10.000.000 ARS en CEDEARs con Dólar CCL) y solo compra cuando surgen oportunidades macro reales (descuentos de 52 semanas, soportes diarios, RSI bajo), manteniendo los activos (*Buy & Hold*) para captar todo el potencial alcista en **30 días, 2, 3, 6 meses y 1 año**.
 
 ### 4. Ejecución Selectiva 1-Clic, Seguimiento Bybit, Calculadora de Riesgo & Alertas de Precio (`/trades`)
 - Integración firmada con **HMAC-SHA256** (`src/lib/bybit/client.ts`) compatible con **Mainnet** y **Testnet (Demo)**.
