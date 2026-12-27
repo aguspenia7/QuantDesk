@@ -54,8 +54,14 @@ export async function getLiveMarketSnapshot(): Promise<MarketPricesResponse> {
   const yahooSymbols = Array.from(
     new Set(
       dbAssets
-        .filter((a) => a.market === "USA" || a.market === "CEDEAR")
-        .map((a) => (a.market === "CEDEAR" ? a.baseSymbol || a.symbol.replace(".CEDEAR", "") : a.symbol)),
+        .filter((a) => a.market === "USA" || a.market === "CEDEAR" || a.market === "STOCK_FUTURES")
+        .map((a) =>
+          a.market === "CEDEAR"
+            ? a.baseSymbol || a.symbol.replace(".CEDEAR", "")
+            : a.market === "STOCK_FUTURES"
+              ? a.baseSymbol || a.symbol.replace(/-PERP$/, "")
+              : a.symbol,
+        ),
     ),
   );
 
@@ -100,6 +106,29 @@ export async function getLiveMarketSnapshot(): Promise<MarketPricesResponse> {
         isWatchlist: asset.isWatchlist,
         price: q ? q.price : asset.lastPrice,
         change24h: q ? q.change24h : asset.priceChange24h,
+        high24h: q?.high24h ?? null,
+        low24h: q?.low24h ?? null,
+        volume24h: q?.volume24h ?? null,
+        updatedAt: q?.updatedAt ?? asset.lastUpdatedAt?.toISOString() ?? null,
+      };
+    }
+
+    if (market === "STOCK_FUTURES") {
+      const underlyingTicker = asset.baseSymbol || asset.symbol.replace(/-PERP$/, "");
+      const q = yahooMap[underlyingTicker];
+      return {
+        id: asset.id,
+        symbol: asset.symbol,
+        displayName: asset.displayName,
+        market,
+        baseSymbol: underlyingTicker,
+        cedearRatio: null,
+        currency: "USDT",
+        isActive: asset.isActive,
+        isWatchlist: asset.isWatchlist,
+        price: q ? q.price : asset.lastPrice,
+        change24h: q ? q.change24h : asset.priceChange24h,
+        marketState: q?.marketState ?? null,
         high24h: q?.high24h ?? null,
         low24h: q?.low24h ?? null,
         volume24h: q?.volume24h ?? null,

@@ -19,7 +19,7 @@ export interface FollowableSignal {
   symbol: string;
   market: string;
   timeframe: string;
-  type: "COMPRA" | "LONG" | "SHORT";
+  type: "COMPRA" | "VENTA" | "LONG" | "SHORT";
   score: number;
   entryPrice: number;
   stopLoss: number;
@@ -127,7 +127,7 @@ export function BybitFollowModal({ signal, onClose, onExecuted }: BybitFollowMod
   const belowMinimum = instData !== null && notionalUsd < minNotionalRequired;
   const exceedsMaxLev = instData !== null && leverage > instData.info.maxLeverage;
 
-  const isShort = signal?.type === "SHORT";
+  const isShort = signal?.type === "SHORT" || signal?.type === "VENTA";
 
   const estProfitUsd = useMemo(() => {
     if (!signal || livePrice <= 0) return 0;

@@ -8,7 +8,7 @@ export const dynamic = "force-dynamic";
 const scanBodySchema = z
   .object({
     timeframes: z.array(z.enum(["1m", "5m", "15m", "1h", "4h", "1d"])).optional(),
-    market: z.enum(["ALL", "CRYPTO", "USA", "CEDEAR"]).optional(),
+    market: z.enum(["ALL", "CRYPTO", "STOCK_FUTURES", "USA", "CEDEAR"]).optional(),
     minScoreOverride: z.number().min(30).max(95).optional(),
     persistSignals: z.boolean().optional(),
   })

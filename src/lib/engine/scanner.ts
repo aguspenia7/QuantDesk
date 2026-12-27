@@ -3,6 +3,7 @@ import { fetchBinanceCandles } from "@/lib/market/binance";
 import { calculateCedearPriceArs } from "@/lib/market/cedears";
 import { getCclRate } from "@/lib/market/dolarapi";
 import { fetchYahooCandles } from "@/lib/market/yahoo";
+import { evaluateEquityInvestment } from "@/lib/quant/equity-investment";
 import { evaluateConfluenceSignal } from "@/lib/quant/signals";
 import {
   formatNewSignalTelegramHtml,
@@ -34,6 +35,11 @@ export interface RadarEntry {
   trendBias: "BULLISH" | "BEARISH" | "NEUTRAL";
   reasons: string[];
   hasActiveSignal: boolean;
+  // Optional Macro Equity fields (for USA / CEDEAR real equities)
+  entryZoneLow?: number | null;
+  entryZoneHigh?: number | null;
+  valuationLabel?: string | null;
+  drawdownFrom52wHighPct?: number | null;
 }
 
 export interface ScanOptions {
@@ -41,7 +47,6 @@ export interface ScanOptions {
   market?: MarketType | "ALL";
   minScoreOverride?: number;
   persistSignals?: boolean;
-  /** If true, persists signals into DB and Notification Center without firing popup/Telegram burst */
   silent?: boolean;
 }
 
@@ -71,7 +76,7 @@ export async function scanMarketsForSignals(
     create: { id: "default" },
   });
 
-  let enabledTimeframes: Timeframe[] = ["1h", "4h"];
+  let enabledTimeframes: Timeframe[] = ["15m", "1h", "4h", "1d"];
   try {
     const parsed = JSON.parse(config.enabledTimeframes) as Timeframe[];
     if (Array.isArray(parsed) && parsed.length > 0) {
@@ -97,39 +102,50 @@ export async function scanMarketsForSignals(
     orderBy: [{ market: "asc" }, { symbol: "asc" }],
   });
 
-  // Always evaluate market leaders (BTCUSDT for Crypto, SPY for USA/CEDEARs) FIRST
-  const assets = [...rawAssets].sort((a, b) => {
-    const prio = (sym: string) => (sym === "BTCUSDT" ? 0 : sym === "SPY" ? 1 : 2);
-    return prio(a.symbol) - prio(b.symbol);
-  });
+  // Separate TWO worlds cleanly:
+  // 1) Tactical Futures (CRYPTO + STOCK_FUTURES): SMC >80 on intraday/swing timeframes (1m..1d)
+  // 2) Real Equities Investment (USA + CEDEAR): Deep Macro Daily/Weekly engine ONLY (never 5m/15m noise!)
+  const futuresAssets = rawAssets
+    .filter((a) => a.market === "CRYPTO" || a.market === "STOCK_FUTURES")
+    .sort((a, b) => {
+      const prio = (sym: string) =>
+        sym === "BTCUSDT" ? 0 : sym === "SPY-PERP" ? 1 : 2;
+      return prio(a.symbol) - prio(b.symbol);
+    });
+
+  const realEquityAssets = rawAssets.filter(
+    (a) => a.market === "USA" || a.market === "CEDEAR",
+  );
 
   const activeSignals = await prisma.signal.findMany({
     where: { status: "ACTIVE" },
     select: { assetId: true, symbol: true, timeframe: true, type: true },
   });
 
-  // Strict exclusivity: at most ONE active signal per (assetId, timeframe)
   const activeAssetTfSet = new Set(
     activeSignals.map((s) => `${s.assetId}:${s.timeframe}`),
   );
 
-  // Track active leader signals to prevent contradictory signals (e.g. BTC SHORT vs ETH LONG)
+  // Track active market leaders to forbid contradictory signals
   const activeBtcByTf = new Map<string, LeaderDirection>();
   let activeBtcAny: LeaderDirection = "NEUTRAL";
   const activeSpyByTf = new Map<string, LeaderDirection>();
+  let activeSpyAny: LeaderDirection = "NEUTRAL";
 
   for (const s of activeSignals) {
-    const dir: LeaderDirection = s.type === "SHORT" ? "BEARISH" : "BULLISH";
+    const dir: LeaderDirection =
+      s.type === "SHORT" || s.type === "VENTA" ? "BEARISH" : "BULLISH";
     if (s.symbol === "BTCUSDT") {
       activeBtcByTf.set(s.timeframe, dir);
       activeBtcAny = dir;
     }
-    if (s.symbol === "SPY") {
+    if (s.symbol === "SPY-PERP" || s.symbol === "SPY") {
       activeSpyByTf.set(s.timeframe, dir);
+      activeSpyAny = dir;
     }
   }
 
-  const hasCedears = assets.some((a) => a.market === "CEDEAR");
+  const hasCedears = realEquityAssets.some((a) => a.market === "CEDEAR");
   const ccl = hasCedears ? await getCclRate() : null;
   const cclRate = ccl?.venta ?? null;
 
@@ -140,18 +156,24 @@ export async function scanMarketsForSignals(
     symbol: string,
     baseSymbol: string | null,
     tf: Timeframe,
+    limit = 350,
   ) => {
     if (market === "CRYPTO") {
-      const key = `CRYPTO:${symbol}:${tf}`;
+      const key = `CRYPTO:${symbol}:${tf}:${limit}`;
       if (!candleMemo.has(key)) {
-        candleMemo.set(key, fetchBinanceCandles(symbol, tf, 350));
+        candleMemo.set(key, fetchBinanceCandles(symbol, tf, limit));
       }
       return candleMemo.get(key)!;
     }
-    const ticker = market === "CEDEAR" ? baseSymbol || symbol.replace(".CEDEAR", "") : symbol;
-    const key = `USA:${ticker}:${tf}`;
+    const ticker =
+      market === "CEDEAR"
+        ? baseSymbol || symbol.replace(".CEDEAR", "")
+        : market === "STOCK_FUTURES"
+          ? baseSymbol || symbol.replace(/-PERP$/, "")
+          : symbol;
+    const key = `USA:${ticker}:${tf}:${limit}`;
     if (!candleMemo.has(key)) {
-      candleMemo.set(key, fetchYahooCandles(ticker, tf, 350));
+      candleMemo.set(key, fetchYahooCandles(ticker, tf, limit));
     }
     return candleMemo.get(key)!;
   };
@@ -160,13 +182,16 @@ export async function scanMarketsForSignals(
   const createdSignals: SignalEventPayload[] = [];
 
   const BATCH_SIZE = 4;
-  for (const tf of timeframes) {
-    // 1. Establish BTCUSDT & SPY market regime for this timeframe BEFORE scanning altcoins/indices
-    let btcRegime: LeaderDirection = activeBtcByTf.get(tf) ?? activeBtcAny;
-    let spyRegime: LeaderDirection = activeSpyByTf.get(tf) ?? "NEUTRAL";
 
-    // Pre-fetch BTCUSDT regime even when scanning crypto altcoins
-    if (assets.some((a) => a.market === "CRYPTO")) {
+  // =========================================================
+  // WORLD 1: TACTICAL FUTURES (CRYPTO + STOCK_FUTURES on Bybit)
+  // =========================================================
+  for (const tf of timeframes) {
+    let btcRegime: LeaderDirection = activeBtcByTf.get(tf) ?? activeBtcAny;
+    let spyPerpRegime: LeaderDirection = activeSpyByTf.get(tf) ?? activeSpyAny;
+
+    // Evaluate BTCUSDT leader regime first for CRYPTO
+    if (futuresAssets.some((a) => a.market === "CRYPTO")) {
       try {
         const btcCandles = await getCandlesForAsset("CRYPTO", "BTCUSDT", null, tf);
         if (btcCandles && btcCandles.length >= 35) {
@@ -194,36 +219,48 @@ export async function scanMarketsForSignals(
           }
         }
       } catch {
-        // Keep activeBtc fallback
+        // Fallback
       }
     }
 
-    // Pre-fetch SPY regime for index correlation (SPY <-> QQQ)
-    if (assets.some((a) => a.symbol === "SPY" || a.symbol === "QQQ" || a.symbol === "QQQ.CEDEAR")) {
+    // Evaluate SPY leader regime first for STOCK_FUTURES (Equity Perpetuals)
+    if (futuresAssets.some((a) => a.market === "STOCK_FUTURES")) {
       try {
-        const spyCandles = await getCandlesForAsset("USA", "SPY", null, tf);
+        const spyCandles = await getCandlesForAsset("STOCK_FUTURES", "SPY-PERP", "SPY", tf);
         if (spyCandles && spyCandles.length >= 35) {
-          const spyEval = evaluateConfluenceSignal(spyCandles, "USA", tf, {
+          const spyEval = evaluateConfluenceSignal(spyCandles, "STOCK_FUTURES", tf, {
             minScore,
             defaultRiskReward: defaultRR,
           });
           if (spyEval.best?.triggered) {
-            spyRegime = spyEval.best.direction;
-            activeSpyByTf.set(tf, spyRegime);
+            spyPerpRegime = spyEval.best.direction;
+            activeSpyByTf.set(tf, spyPerpRegime);
+          } else if (spyPerpRegime === "NEUTRAL") {
+            if (
+              spyEval.bullishScore >= spyEval.bearishScore + 12 ||
+              (spyEval.analysis.latest.trendBias === "BULLISH" &&
+                spyEval.bullishScore > spyEval.bearishScore)
+            ) {
+              spyPerpRegime = "BULLISH";
+            } else if (
+              spyEval.bearishScore >= spyEval.bullishScore + 12 ||
+              (spyEval.analysis.latest.trendBias === "BEARISH" &&
+                spyEval.bearishScore > spyEval.bullishScore)
+            ) {
+              spyPerpRegime = "BEARISH";
+            }
           }
         }
       } catch {
-        // Keep fallback
+        // Fallback
       }
     }
 
-    for (let i = 0; i < assets.length; i += BATCH_SIZE) {
-      const batch = assets.slice(i, i + BATCH_SIZE);
+    for (let i = 0; i < futuresAssets.length; i += BATCH_SIZE) {
+      const batch = futuresAssets.slice(i, i + BATCH_SIZE);
       await Promise.allSettled(
         batch.map(async (asset) => {
           const market = asset.market as MarketType;
-          const currency = asset.currency as "USDT" | "USD" | "ARS";
-
           const candles = await getCandlesForAsset(market, asset.symbol, asset.baseSymbol, tf);
           if (!candles || candles.length < 30) return;
 
@@ -234,11 +271,9 @@ export async function scanMarketsForSignals(
           const best = evalRes.best;
           if (!best) return;
 
-          // =========================================================
-          // MARKET CORRELATION / ANTI-CONTRADICTION GATE
-          // Altcoins cannot fire LONG if BTCUSDT regime/signal is BEARISH (and vice versa).
-          // Correlated indices (QQQ / SPY) cannot contradict each other either.
-          // =========================================================
+          // Anti-contradiction correlation gates:
+          // - Crypto altcoins follow BTCUSDT regime
+          // - Equity perpetuals follow SPY-PERP regime
           let blockedByLeader = false;
           const reasonsList = [...best.reasons];
 
@@ -253,57 +288,20 @@ export async function scanMarketsForSignals(
           }
 
           if (
-            (asset.symbol === "QQQ" ||
-              asset.symbol === "QQQ.CEDEAR" ||
-              asset.symbol === "SPY.CEDEAR") &&
-            spyRegime !== "NEUTRAL" &&
-            best.direction !== spyRegime
+            market === "STOCK_FUTURES" &&
+            asset.symbol !== "SPY-PERP" &&
+            spyPerpRegime !== "NEUTRAL"
           ) {
-            blockedByLeader = true;
+            if (best.direction !== spyPerpRegime) {
+              blockedByLeader = true;
+            } else {
+              reasonsList.push(
+                `Alineado con régimen S&P 500 (SPY-PERP ${spyPerpRegime === "BULLISH" ? "alcista" : "bajista"})`,
+              );
+            }
           }
 
           const effectiveTriggered = best.triggered && !blockedByLeader;
-
-          // For CEDEARs, compute actionable ARS prices from USD technical levels
-          let entryPrice = best.entryPrice;
-          let stopLoss = best.stopLoss;
-          let takeProfit = best.takeProfit;
-          let ema200Display = best.snapshot.ema200;
-          let wma200Display = best.snapshot.wma200;
-
-          const cedearConversionAvailable =
-            market === "CEDEAR" && cclRate && asset.cedearRatio && asset.cedearRatio > 0;
-
-          if (cedearConversionAvailable && cclRate && asset.cedearRatio) {
-            entryPrice = roundForCurrency(
-              calculateCedearPriceArs(best.entryPrice, cclRate, asset.cedearRatio),
-              "ARS",
-            );
-            stopLoss = roundForCurrency(
-              calculateCedearPriceArs(best.stopLoss, cclRate, asset.cedearRatio),
-              "ARS",
-            );
-            takeProfit = roundForCurrency(
-              calculateCedearPriceArs(best.takeProfit, cclRate, asset.cedearRatio),
-              "ARS",
-            );
-            if (ema200Display !== null) {
-              ema200Display = roundForCurrency(
-                calculateCedearPriceArs(ema200Display, cclRate, asset.cedearRatio),
-                "ARS",
-              );
-            }
-            if (wma200Display !== null) {
-              wma200Display = roundForCurrency(
-                calculateCedearPriceArs(wma200Display, cclRate, asset.cedearRatio),
-                "ARS",
-              );
-            }
-          }
-
-          const effectiveCurrency: "USDT" | "USD" | "ARS" =
-            market === "CEDEAR" && !cedearConversionAvailable ? "USD" : currency;
-
           const hasActive = activeAssetTfSet.has(`${asset.id}:${tf}`);
 
           radar.push({
@@ -312,30 +310,32 @@ export async function scanMarketsForSignals(
             displayName: asset.displayName,
             market,
             timeframe: tf,
-            currency: effectiveCurrency,
-            price: entryPrice,
+            currency: "USDT",
+            price: best.entryPrice,
             signalType: best.signalType,
             score: best.score,
             bullishScore: evalRes.bullishScore,
             bearishScore: evalRes.bearishScore,
             triggered: effectiveTriggered,
-            entryPrice,
-            stopLoss,
-            takeProfit,
+            entryPrice: best.entryPrice,
+            stopLoss: best.stopLoss,
+            takeProfit: best.takeProfit,
             riskRewardRatio: best.riskRewardRatio,
             rsi14: best.snapshot.rsi14,
-            ema200: ema200Display,
-            wma200: wma200Display,
+            ema200: best.snapshot.ema200,
+            wma200: best.snapshot.wma200,
             trendBias: best.snapshot.trendBias,
             reasons: blockedByLeader
-              ? [`Bloqueada por contradicción con líder (${market === "CRYPTO" ? "BTCUSDT" : "SPY"})`, ...reasonsList]
+              ? [
+                  `Bloqueada por contradicción con líder (${market === "CRYPTO" ? "BTCUSDT" : "SPY-PERP"})`,
+                  ...reasonsList,
+                ]
               : reasonsList,
             hasActiveSignal: hasActive,
           });
 
           if (!persistSignals || !effectiveTriggered) return;
 
-          // Strict exclusivity: at most ONE active signal per (asset, timeframe)
           const assetTfKey = `${asset.id}:${tf}`;
           if (activeAssetTfSet.has(assetTfKey)) return;
 
@@ -350,21 +350,6 @@ export async function scanMarketsForSignals(
           });
           if (sameCandleExists) return;
 
-          if (cedearConversionAvailable && cclRate && asset.cedearRatio) {
-            reasonsList.push(
-              `Valuación CEDEAR (${asset.cedearRatio}:1 · CCL $${cclRate.toFixed(2)} · Subyacente US$${best.entryPrice.toFixed(2)})`,
-            );
-          }
-
-          const snapshotPayload = {
-            ...best.snapshot,
-            cclRate: cedearConversionAvailable ? cclRate : null,
-            cedearRatio: asset.cedearRatio,
-            underlyingUsdEntry: market === "CEDEAR" ? best.entryPrice : null,
-            underlyingUsdStopLoss: market === "CEDEAR" ? best.stopLoss : null,
-            underlyingUsdTakeProfit: market === "CEDEAR" ? best.takeProfit : null,
-          };
-
           const created = await prisma.signal.create({
             data: {
               assetId: asset.id,
@@ -374,13 +359,13 @@ export async function scanMarketsForSignals(
               type: best.signalType,
               status: "ACTIVE",
               score: best.score,
-              entryPrice,
-              stopLoss,
-              takeProfit,
+              entryPrice: best.entryPrice,
+              stopLoss: best.stopLoss,
+              takeProfit: best.takeProfit,
               riskRewardRatio: best.riskRewardRatio,
-              currency: effectiveCurrency,
+              currency: "USDT",
               reasons: JSON.stringify(reasonsList),
-              indicatorsSnapshot: JSON.stringify(snapshotPayload),
+              indicatorsSnapshot: JSON.stringify(best.snapshot),
               candleTimestamp: candleDate,
               notifiedTelegram: false,
             },
@@ -390,6 +375,10 @@ export async function scanMarketsForSignals(
           if (asset.symbol === "BTCUSDT") {
             btcRegime = best.direction;
             activeBtcByTf.set(tf, best.direction);
+          }
+          if (asset.symbol === "SPY-PERP") {
+            spyPerpRegime = best.direction;
+            activeSpyByTf.set(tf, best.direction);
           }
 
           const eventPayload: SignalEventPayload = {
@@ -412,7 +401,6 @@ export async function scanMarketsForSignals(
 
           if (!silent) {
             publishTerminalEvent({ kind: "signal_created", data: eventPayload });
-
             if (config.telegramEnabled && config.telegramBotToken && config.telegramChatId) {
               const html = formatNewSignalTelegramHtml(eventPayload);
               const sent = await sendTelegramMessage(
@@ -423,10 +411,212 @@ export async function scanMarketsForSignals(
               );
               if (sent.ok) {
                 await prisma.signal
-                  .update({
-                    where: { id: created.id },
-                    data: { notifiedTelegram: true },
-                  })
+                  .update({ where: { id: created.id }, data: { notifiedTelegram: true } })
+                  .catch(() => {});
+              }
+            }
+          }
+        }),
+      );
+    }
+  }
+
+  // =========================================================
+  // WORLD 2: REAL EQUITIES & CEDEARS (DEEP MACRO DAILY/WEEKLY ONLY — NEVER 5m/15m NOISE!)
+  // =========================================================
+  if (realEquityAssets.length > 0) {
+    const macroTf: Timeframe = "1d";
+    const equityMinScore = Math.max(74, Math.min(82, minScore - 4));
+
+    for (let i = 0; i < realEquityAssets.length; i += BATCH_SIZE) {
+      const batch = realEquityAssets.slice(i, i + BATCH_SIZE);
+      await Promise.allSettled(
+        batch.map(async (asset) => {
+          const market = asset.market as MarketType;
+          const currency = asset.currency as "USD" | "ARS";
+          const underlyingTicker =
+            market === "CEDEAR"
+              ? asset.baseSymbol || asset.symbol.replace(".CEDEAR", "")
+              : asset.symbol;
+
+          const dailyCandles = await getCandlesForAsset(
+            market,
+            asset.symbol,
+            asset.baseSymbol,
+            "1d",
+            600,
+          );
+          if (!dailyCandles || dailyCandles.length < 90) return;
+
+          const macroEval = evaluateEquityInvestment(
+            dailyCandles,
+            underlyingTicker,
+            asset.displayName,
+            { minScore: equityMinScore },
+          );
+          if (!macroEval) return;
+
+          const cedearConversionAvailable =
+            market === "CEDEAR" && cclRate && asset.cedearRatio && asset.cedearRatio > 0;
+
+          const conv = (usdVal: number) =>
+            cedearConversionAvailable && cclRate && asset.cedearRatio
+              ? roundForCurrency(calculateCedearPriceArs(usdVal, cclRate, asset.cedearRatio), "ARS")
+              : roundForCurrency(usdVal, "USD");
+
+          const entryPrice = conv(macroEval.currentPrice);
+          const stopLoss = conv(macroEval.stopLoss);
+          const takeProfit = conv(macroEval.takeProfit);
+          const entryZoneLow = conv(macroEval.entryZoneLow);
+          const entryZoneHigh = conv(macroEval.entryZoneHigh);
+          const ema200Display =
+            macroEval.ema200Daily !== null ? conv(macroEval.ema200Daily) : null;
+          const wma200Display =
+            macroEval.wma200Daily !== null ? conv(macroEval.wma200Daily) : null;
+
+          const effectiveCurrency: "USD" | "ARS" =
+            market === "CEDEAR" && !cedearConversionAvailable ? "USD" : currency;
+
+          const hasActive = activeAssetTfSet.has(`${asset.id}:${macroTf}`);
+          const reasonsList = [...macroEval.reasons];
+          if (cedearConversionAvailable && cclRate && asset.cedearRatio) {
+            reasonsList.push(
+              `Rango sugerido en ARS (CEDEAR ${asset.cedearRatio}:1 · CCL $${cclRate.toFixed(2)}): $${entryZoneLow.toLocaleString("es-AR")} – $${entryZoneHigh.toLocaleString("es-AR")} ARS`,
+            );
+          }
+
+          radar.push({
+            assetId: asset.id,
+            symbol: asset.symbol,
+            displayName: asset.displayName,
+            market,
+            timeframe: macroTf,
+            currency: effectiveCurrency,
+            price: entryPrice,
+            signalType: macroEval.action,
+            score: macroEval.score,
+            bullishScore: macroEval.action === "COMPRA" ? macroEval.score : 100 - macroEval.score,
+            bearishScore: macroEval.action === "VENTA" ? macroEval.score : 100 - macroEval.score,
+            triggered: macroEval.triggered,
+            entryPrice,
+            stopLoss,
+            takeProfit,
+            riskRewardRatio: macroEval.riskRewardRatio,
+            rsi14: macroEval.dailyRsi14,
+            ema200: ema200Display,
+            wma200: wma200Display,
+            trendBias:
+              macroEval.ema200Daily !== null
+                ? macroEval.currentPrice >= macroEval.ema200Daily
+                  ? "BULLISH"
+                  : "BEARISH"
+                : "NEUTRAL",
+            reasons: reasonsList,
+            hasActiveSignal: hasActive,
+            entryZoneLow,
+            entryZoneHigh,
+            valuationLabel: macroEval.valuationLabel,
+            drawdownFrom52wHighPct: macroEval.drawdownFrom52wHighPct,
+          });
+
+          if (!persistSignals || !macroEval.triggered) return;
+
+          const assetTfKey = `${asset.id}:${macroTf}`;
+          if (activeAssetTfSet.has(assetTfKey)) return;
+
+          const candleDate = new Date(macroEval.candleTimestamp * 1000);
+          const sameCandleExists = await prisma.signal.findFirst({
+            where: {
+              assetId: asset.id,
+              timeframe: macroTf,
+              candleTimestamp: candleDate,
+            },
+            select: { id: true },
+          });
+          if (sameCandleExists) return;
+
+          const snapshotPayload = {
+            rsi14: macroEval.dailyRsi14,
+            weeklyRsi14: macroEval.weeklyRsi14,
+            ema200: macroEval.ema200Daily,
+            wma200: macroEval.wma200Daily,
+            ema50Weekly: macroEval.ema50Weekly,
+            nearestSupport: macroEval.macroSupport,
+            nearestResistance: macroEval.macroResistance,
+            poc: macroEval.annualPoc,
+            vah: macroEval.annualVah,
+            val: macroEval.annualVal,
+            high52w: macroEval.high52w,
+            low52w: macroEval.low52w,
+            drawdownFrom52wHighPct: macroEval.drawdownFrom52wHighPct,
+            range52wPercentile: macroEval.range52wPercentile,
+            valuationLabel: macroEval.valuationLabel,
+            entryZoneLow,
+            entryZoneHigh,
+            underlyingUsdEntryZoneLow: macroEval.entryZoneLow,
+            underlyingUsdEntryZoneHigh: macroEval.entryZoneHigh,
+            investmentThesis: macroEval.investmentThesis,
+            cclRate: cedearConversionAvailable ? cclRate : null,
+            cedearRatio: asset.cedearRatio,
+            underlyingUsdEntry: market === "CEDEAR" ? macroEval.currentPrice : null,
+            underlyingUsdStopLoss: market === "CEDEAR" ? macroEval.stopLoss : null,
+            underlyingUsdTakeProfit: market === "CEDEAR" ? macroEval.takeProfit : null,
+          };
+
+          const created = await prisma.signal.create({
+            data: {
+              assetId: asset.id,
+              symbol: asset.symbol,
+              market,
+              timeframe: macroTf,
+              type: macroEval.action,
+              status: "ACTIVE",
+              score: macroEval.score,
+              entryPrice,
+              stopLoss,
+              takeProfit,
+              riskRewardRatio: macroEval.riskRewardRatio,
+              currency: effectiveCurrency,
+              reasons: JSON.stringify(reasonsList),
+              indicatorsSnapshot: JSON.stringify(snapshotPayload),
+              candleTimestamp: candleDate,
+              notifiedTelegram: false,
+            },
+          });
+
+          activeAssetTfSet.add(assetTfKey);
+
+          const eventPayload: SignalEventPayload = {
+            id: created.id,
+            symbol: created.symbol,
+            market: created.market,
+            timeframe: created.timeframe,
+            type: created.type,
+            status: created.status,
+            score: created.score,
+            entryPrice: created.entryPrice,
+            stopLoss: created.stopLoss,
+            takeProfit: created.takeProfit,
+            currency: created.currency,
+            reasons: reasonsList,
+            createdAt: created.createdAt.toISOString(),
+          };
+
+          createdSignals.push(eventPayload);
+
+          if (!silent) {
+            publishTerminalEvent({ kind: "signal_created", data: eventPayload });
+            if (config.telegramEnabled && config.telegramBotToken && config.telegramChatId) {
+              const html = formatNewSignalTelegramHtml(eventPayload);
+              const sent = await sendTelegramMessage(
+                config.telegramBotToken,
+                config.telegramChatId,
+                html,
+                created.id,
+              );
+              if (sent.ok) {
+                await prisma.signal
+                  .update({ where: { id: created.id }, data: { notifiedTelegram: true } })
                   .catch(() => {});
               }
             }

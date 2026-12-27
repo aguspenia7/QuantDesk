@@ -33,7 +33,7 @@ export interface ChartVisibility {
 
 export interface ActiveSignalOverlay {
   id?: string;
-  type: "COMPRA" | "LONG" | "SHORT";
+  type: "COMPRA" | "VENTA" | "LONG" | "SHORT";
   status?: string;
   entryPrice: number;
   stopLoss: number;
@@ -44,7 +44,7 @@ export interface ActiveSignalOverlay {
 export interface ChartSignalMarker {
   id: string;
   time: number; // Unix seconds
-  type: "COMPRA" | "LONG" | "SHORT";
+  type: "COMPRA" | "VENTA" | "LONG" | "SHORT";
   status: string;
   score: number;
 }
@@ -426,7 +426,7 @@ export function TradingTerminalChart({
       for (const m of signalMarkers) {
         const snapped = findNearestBarTime(m.time);
         if (snapped === null) continue;
-        const isShort = m.type === "SHORT";
+        const isShort = m.type === "SHORT" || m.type === "VENTA";
         const suffix =
           m.status === "WON" ? " ✓" : m.status === "LOST" ? " ✗" : "";
         builtMarkers.push({

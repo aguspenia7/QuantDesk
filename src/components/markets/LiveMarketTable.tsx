@@ -33,6 +33,7 @@ export function LiveMarketTable({ compact = false, allowDelete = false }: LiveMa
     return {
       ALL: assets.length,
       CRYPTO: assets.filter((a) => a.market === "CRYPTO").length,
+      STOCK_FUTURES: assets.filter((a) => a.market === "STOCK_FUTURES").length,
       USA: assets.filter((a) => a.market === "USA").length,
       CEDEAR: assets.filter((a) => a.market === "CEDEAR").length,
     };
@@ -71,6 +72,7 @@ export function LiveMarketTable({ compact = false, allowDelete = false }: LiveMa
             [
               { id: "ALL", label: "Todos" },
               { id: "CRYPTO", label: "Crypto" },
+              { id: "STOCK_FUTURES", label: "Fut. Acciones" },
               { id: "USA", label: "Acciones USA" },
               { id: "CEDEAR", label: "CEDEARs (ARS)" },
             ] as const

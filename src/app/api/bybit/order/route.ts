@@ -70,6 +70,9 @@ export async function POST(req: NextRequest) {
       );
     }
 
+    // Use the exact Bybit Linear contract symbol resolved (e.g. NVDA-PERP -> NVDAUSDT)
+    const executionSymbol = inst.symbol;
+
     if (leverage > inst.maxLeverage) {
       return NextResponse.json(
         { ok: false, error: `La palanca máxima para ${cleanSymbol} en Bybit es x${inst.maxLeverage}.` },
@@ -145,7 +148,7 @@ export async function POST(req: NextRequest) {
     };
 
     // 1. Set leverage on Bybit
-    const levRes = await setBybitLeverage(creds, cleanSymbol, leverage);
+    const levRes = await setBybitLeverage(creds, executionSymbol, leverage);
     if (!levRes.ok) {
       await prisma.bybitOrder.create({
         data: {
@@ -172,7 +175,7 @@ export async function POST(req: NextRequest) {
 
     // 2. Submit market order to Bybit V5
     const orderRes = await placeBybitLinearMarketOrder(creds, {
-      symbol: cleanSymbol,
+      symbol: executionSymbol,
       side,
       qty: qtyStr,
       takeProfit: tpStr,

@@ -36,6 +36,7 @@ export async function GET(req: NextRequest) {
 
   const byMarket: Record<string, { total: number; active: number; won: number; lost: number; winRate: number }> = {
     CRYPTO: { total: 0, active: 0, won: 0, lost: 0, winRate: 0 },
+    STOCK_FUTURES: { total: 0, active: 0, won: 0, lost: 0, winRate: 0 },
     USA: { total: 0, active: 0, won: 0, lost: 0, winRate: 0 },
     CEDEAR: { total: 0, active: 0, won: 0, lost: 0, winRate: 0 },
   };

@@ -1,16 +1,19 @@
 "use client";
 
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import {
   BarChart3,
   Bell,
+  Building2,
   CheckCircle2,
   Loader2,
   Radar,
   RefreshCw,
   Sliders,
   Sparkles,
+  TrendingDown,
+  TrendingUp,
   Wallet,
   XCircle,
   Zap,
@@ -19,6 +22,7 @@ import { BybitFollowModal, FollowableSignal } from "@/components/bybit/BybitFoll
 import { useNotifications } from "@/components/providers/NotificationProvider";
 import { formatPrice, formatTimeAgo } from "@/lib/format";
 import { RadarEntry, ScanResult } from "@/lib/engine/scanner";
+import { EquityMacroCardDTO } from "@/app/api/signals/equities/route";
 import { MarketType, Timeframe } from "@/lib/types";
 
 const TIMEFRAMES: Timeframe[] = ["1m", "5m", "15m", "1h", "4h", "1d"];
@@ -28,8 +32,8 @@ interface EmittedSignalDTO {
   symbol: string;
   market: MarketType;
   timeframe: Timeframe;
-  type: "COMPRA" | "LONG" | "SHORT";
-  status: "ACTIVE" | "WON" | "LOST" | "CANCELLED";
+  type: "COMPRA" | "VENTA" | "LONG" | "SHORT";
+  status: "ACTIVE" | "WON" | "LOST" | "CANCELLED" | "INVALIDATED";
   score: number;
   entryPrice: number;
   stopLoss: number;
@@ -60,17 +64,25 @@ interface BybitOrderDTO {
 export function SignalsScannerClient() {
   const { lastEventSeq } = useNotifications();
 
+  // Top-level separation between Leveraged Futures (Bybit) vs Real Equities Investment (Macro)
+  const [worldTab, setWorldTab] = useState<"FUTURES" | "EQUITIES">("FUTURES");
+
   const [timeframe, setTimeframe] = useState<Timeframe>("15m");
-  const [market, setMarket] = useState<"ALL" | MarketType>("ALL");
+  const [futuresMarketScan, setFuturesMarketScan] = useState<"ALL" | "CRYPTO" | "STOCK_FUTURES">("ALL");
   const [alertsTfFilter, setAlertsTfFilter] = useState<"ALL" | Timeframe>("ALL");
-  const [alertsMarketFilter, setAlertsMarketFilter] = useState<"ALL" | MarketType>("ALL");
+  const [alertsFuturesFilter, setAlertsFuturesFilter] = useState<"ALL_FUTURES" | "CRYPTO" | "STOCK_FUTURES">("ALL_FUTURES");
+  const [equityActionFilter, setEquityActionFilter] = useState<"ALL" | "COMPRA" | "VENTA">("ALL");
+
   const [bybitConnected, setBybitConnected] = useState<boolean>(false);
   const [bybitTestnet, setBybitTestnet] = useState<boolean>(false);
-  const [minScore, setMinScore] = useState<number>(65);
+  const [minScore, setMinScore] = useState<number>(82);
   const [radar, setRadar] = useState<RadarEntry[]>([]);
   const [emittedSignals, setEmittedSignals] = useState<EmittedSignalDTO[]>([]);
   const [bybitOrders, setBybitOrders] = useState<BybitOrderDTO[]>([]);
   const [selectedToFollow, setSelectedToFollow] = useState<FollowableSignal | null>(null);
+
+  const [equitiesMacro, setEquitiesMacro] = useState<EquityMacroCardDTO[]>([]);
+  const [loadingEquities, setLoadingEquities] = useState(false);
 
   const [loading, setLoading] = useState(false);
   const [tracking, setTracking] = useState(false);
@@ -78,9 +90,9 @@ export function SignalsScannerClient() {
 
   const loadEmittedAndOrders = useCallback(async () => {
     try {
-      const qs = new URLSearchParams({ status: "ACTIVE", limit: "60" });
+      const qs = new URLSearchParams({ status: "ACTIVE", limit: "80" });
       if (alertsTfFilter !== "ALL") qs.set("timeframe", alertsTfFilter);
-      if (alertsMarketFilter !== "ALL") qs.set("market", alertsMarketFilter);
+      if (alertsFuturesFilter !== "ALL_FUTURES") qs.set("market", alertsFuturesFilter);
 
       const [sigRes, ordRes] = await Promise.all([
         fetch(`/api/signals?${qs.toString()}`, { cache: "no-store" }),
@@ -97,13 +109,31 @@ export function SignalsScannerClient() {
     } catch {
       // Non-fatal
     }
-  }, [alertsTfFilter, alertsMarketFilter]);
+  }, [alertsTfFilter, alertsFuturesFilter]);
+
+  const loadEquitiesMacro = useCallback(async () => {
+    setLoadingEquities(true);
+    try {
+      const res = await fetch("/api/signals/equities", { cache: "no-store" });
+      if (res.ok) {
+        const json = await res.json();
+        setEquitiesMacro((json?.items ?? []) as EquityMacroCardDTO[]);
+      }
+    } finally {
+      setLoadingEquities(false);
+    }
+  }, []);
 
   useEffect(() => {
     void loadEmittedAndOrders();
   }, [loadEmittedAndOrders, lastEventSeq]);
 
-  // Load saved default minScore & Bybit connection status
+  useEffect(() => {
+    if (worldTab === "EQUITIES" && equitiesMacro.length === 0) {
+      void loadEquitiesMacro();
+    }
+  }, [worldTab, equitiesMacro.length, loadEquitiesMacro]);
+
   useEffect(() => {
     fetch("/api/settings", { cache: "no-store" })
       .then((r) => r.json())
@@ -121,17 +151,41 @@ export function SignalsScannerClient() {
       .catch(() => {});
   }, []);
 
+  const futuresActiveSignals = useMemo(
+    () =>
+      emittedSignals.filter(
+        (s) => s.market === "CRYPTO" || s.market === "STOCK_FUTURES",
+      ),
+    [emittedSignals],
+  );
+
+  const filteredEquities = useMemo(
+    () =>
+      equitiesMacro.filter((item) =>
+        equityActionFilter === "ALL" ? true : item.action === equityActionFilter,
+      ),
+    [equitiesMacro, equityActionFilter],
+  );
+
   const runScan = useCallback(
     async (persistSignals: boolean) => {
       setLoading(true);
       setSummary(null);
       try {
+        const targetMarket =
+          worldTab === "EQUITIES"
+            ? "USA"
+            : futuresMarketScan === "ALL"
+              ? "ALL"
+              : futuresMarketScan;
+        const targetTf = worldTab === "EQUITIES" ? "1d" : timeframe;
+
         const res = await fetch("/api/engine/scan", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
-            timeframes: [timeframe],
-            market,
+            timeframes: [targetTf],
+            market: targetMarket,
             minScoreOverride: minScore,
             persistSignals,
           }),
@@ -141,20 +195,25 @@ export function SignalsScannerClient() {
           setSummary(data.error || "Error ejecutando escaneo");
           return;
         }
-        setRadar(data.radar);
+        setRadar(
+          worldTab === "FUTURES"
+            ? data.radar.filter((r) => r.market === "CRYPTO" || r.market === "STOCK_FUTURES")
+            : data.radar.filter((r) => r.market === "USA" || r.market === "CEDEAR"),
+        );
         setSummary(
           persistSignals
-            ? `Escaneo completado (${data.scannedCount} activos en ${timeframe}): ${data.createdSignals.length} señal(es) nueva(s) registrada(s).`
-            : `Radar actualizado (${data.scannedCount} activos evaluados en ${timeframe}, sin emitir señales).`,
+            ? `Escaneo completado (${data.scannedCount} activos en ${targetTf}): ${data.createdSignals.length} señal(es) nueva(s) registrada(s).`
+            : `Radar actualizado (${data.scannedCount} activos evaluados en ${targetTf}, sin emitir señales).`,
         );
         if (persistSignals) {
           await loadEmittedAndOrders();
+          if (worldTab === "EQUITIES") await loadEquitiesMacro();
         }
       } finally {
         setLoading(false);
       }
     },
-    [timeframe, market, minScore, loadEmittedAndOrders],
+    [worldTab, timeframe, futuresMarketScan, minScore, loadEmittedAndOrders, loadEquitiesMacro],
   );
 
   const handleTrack = async () => {
@@ -178,11 +237,11 @@ export function SignalsScannerClient() {
       {/* Header */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-xl font-bold tracking-tight text-white">
-            Radar de Señales &amp; Ejecución Bybit
+          <h1 className="text-xl font-bold tracking-tight text-main">
+            Radar de Señales — Futuros vs Inversión en Acciones
           </h1>
-          <p className="mt-0.5 text-xs text-zinc-400">
-            Elegí solo las alertas que querés seguir, seleccioná palanca y margen (ej. x25 con $0.30 o x10 con $1) y ejecutá directo en tu cuenta de Bybit.
+          <p className="mt-0.5 text-xs text-muted">
+            Separamos el trading táctico apalancado (<b className="text-body">Crypto + Futuros de Acciones Bybit</b>) de la inversión de capital real (<b className="text-body">Acciones USA + CEDEARs en soportes macro y valuación anual</b>).
           </p>
         </div>
 
@@ -192,7 +251,7 @@ export function SignalsScannerClient() {
             className={`flex items-center gap-1.5 rounded-full border px-3.5 py-1.5 text-xs font-semibold transition ${
               bybitConnected
                 ? "border-emerald-500/35 bg-emerald-500/15 text-emerald-300 hover:bg-emerald-500/25"
-                : "border-amber-400/35 bg-amber-500/10 text-amber-200 hover:bg-amber-500/20"
+                : "border-amber-400/35 bg-amber-500/10 text-amber-300 hover:bg-amber-500/20"
             }`}
           >
             <Wallet className="h-3.5 w-3.5" />
@@ -203,7 +262,7 @@ export function SignalsScannerClient() {
           <button
             onClick={handleTrack}
             disabled={tracking}
-            className="flex items-center gap-1.5 rounded-full border border-zinc-700 bg-zinc-900 px-3.5 py-1.5 text-xs font-semibold text-zinc-200 hover:bg-zinc-800 disabled:opacity-50"
+            className="surface-card flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-semibold text-main hover:border-amber-500/40 disabled:opacity-50"
           >
             {tracking ? (
               <Loader2 className="h-3.5 w-3.5 animate-spin text-amber-400" />
@@ -215,502 +274,627 @@ export function SignalsScannerClient() {
         </div>
       </div>
 
-      {/* Dedicated Section: Emitted Active Alerts — Pick Which Ones to Follow on Bybit */}
-      <section className="surface-card rounded-2xl p-5">
-        <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-2.5">
-            <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-amber-500/15 text-amber-400">
-              <Bell className="h-4 w-4" />
-            </div>
-            <div>
-              <h2 className="text-sm font-bold text-white">
-                Alertas Activas Listas para Seguir ({emittedSignals.length})
-              </h2>
-              <p className="text-[11px] text-zinc-400">
-                Filtrá por temporalidad o mercado y hacé clic en la alerta Crypto que quieras operar en Bybit.
-              </p>
-            </div>
-          </div>
-
-          {/* Timeframe & Market Filters for Active Alerts */}
-          <div className="flex flex-wrap items-center gap-2">
-            <div className="flex items-center gap-1 rounded-full border border-zinc-800 bg-[#0A0A0D] p-1">
-              {(["ALL", ...TIMEFRAMES] as const).map((tf) => (
-                <button
-                  key={tf}
-                  type="button"
-                  onClick={() => setAlertsTfFilter(tf)}
-                  className={`rounded-full px-2.5 py-1 font-mono text-[11px] font-bold transition ${
-                    alertsTfFilter === tf
-                      ? "bg-amber-400 text-zinc-950"
-                      : "text-zinc-400 hover:text-zinc-100"
-                  }`}
-                >
-                  {tf === "ALL" ? "Todas" : tf}
-                </button>
-              ))}
-            </div>
-
-            <select
-              value={alertsMarketFilter}
-              onChange={(e) => setAlertsMarketFilter(e.target.value as "ALL" | MarketType)}
-              className="rounded-full border border-zinc-800 bg-[#0A0A0D] px-3 py-1.5 text-xs text-zinc-200 focus:border-amber-400 focus:outline-none"
-            >
-              <option value="ALL">Mercado: Todos</option>
-              <option value="CRYPTO">Crypto</option>
-              <option value="USA">Acciones USA</option>
-              <option value="CEDEAR">CEDEARs</option>
-            </select>
-          </div>
-        </div>
-
-        {emittedSignals.length === 0 ? (
-          <div className="rounded-xl border border-zinc-800 bg-[#0A0A0D] px-4 py-8 text-center text-xs text-zinc-400">
-            No hay alertas activas en este momento. Hacé clic en{" "}
-            <b className="text-emerald-400">Escanear y Emitir Señales</b> abajo para buscar oportunidades ahora.
-          </div>
-        ) : (
-          <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3">
-            {emittedSignals.map((sig) => {
-              const isShort = sig.type === "SHORT";
-              const isCrypto = sig.market === "CRYPTO";
-              return (
-                <div
-                  key={sig.id}
-                  onClick={() => {
-                    if (isCrypto) setSelectedToFollow(sig);
-                  }}
-                  className={`group flex flex-col justify-between rounded-xl border border-zinc-800 bg-[#0A0A0D] p-4 transition ${
-                    isCrypto
-                      ? "cursor-pointer hover:border-amber-400/50 hover:bg-zinc-900/90"
-                      : "hover:border-zinc-700"
-                  }`}
-                >
-                  <div>
-                    <div className="flex items-center justify-between gap-2">
-                      <div className="flex items-center gap-2">
-                        <span className="font-mono text-sm font-bold text-white">
-                          {sig.market === "CEDEAR"
-                            ? sig.symbol.replace(".CEDEAR", "")
-                            : sig.symbol}
-                        </span>
-                        <span
-                          className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
-                            isShort
-                              ? "bg-rose-500/20 text-rose-300"
-                              : "bg-emerald-500/20 text-emerald-300"
-                          }`}
-                        >
-                          {sig.type}
-                        </span>
-                        <span className="rounded-full bg-zinc-800 px-2 py-0.5 font-mono text-[10px] text-zinc-300">
-                          {sig.timeframe}
-                        </span>
-                      </div>
-                      <span className="font-mono text-[11px] text-zinc-400">
-                        {formatTimeAgo(sig.createdAt)}
-                      </span>
-                    </div>
-
-                    {/* Confidence Pill & Bar */}
-                    <div className="mt-2.5 flex items-center justify-between gap-3">
-                      <span className="text-[11px] font-medium text-zinc-400">
-                        Confianza de la señal
-                      </span>
-                      <div className="flex items-center gap-2">
-                        <div className="h-1.5 w-20 overflow-hidden rounded-full bg-zinc-800">
-                          <div
-                            className={`h-full rounded-full ${
-                              sig.score >= 80
-                                ? "bg-emerald-400"
-                                : sig.score >= 65
-                                  ? "bg-amber-400"
-                                  : "bg-zinc-500"
-                            }`}
-                            style={{ width: `${Math.min(100, sig.score)}%` }}
-                          />
-                        </div>
-                        <span
-                          className={`rounded-full px-2 py-0.5 font-mono text-[11px] font-bold ${
-                            sig.score >= 80
-                              ? "bg-emerald-500/15 text-emerald-300"
-                              : "bg-amber-500/15 text-amber-300"
-                          }`}
-                        >
-                          {sig.score}/100
-                        </span>
-                      </div>
-                    </div>
-
-                    <div className="mt-2.5 grid grid-cols-3 gap-2 rounded-lg bg-zinc-950/80 p-2.5 font-mono text-[11px] tabular-nums">
-                      <div>
-                        <div className="font-sans text-[10px] text-zinc-500">Entrada</div>
-                        <div className="font-bold text-zinc-100">
-                          {formatPrice(sig.entryPrice, sig.currency)}
-                        </div>
-                      </div>
-                      <div>
-                        <div className="font-sans text-[10px] text-emerald-400">TP</div>
-                        <div className="font-bold text-emerald-400">
-                          {formatPrice(sig.takeProfit, sig.currency)}
-                        </div>
-                      </div>
-                      <div>
-                        <div className="font-sans text-[10px] text-rose-400">SL</div>
-                        <div className="font-bold text-rose-400">
-                          {formatPrice(sig.stopLoss, sig.currency)}
-                        </div>
-                      </div>
-                    </div>
-
-                    {sig.reasons.length > 0 && (
-                      <p className="mt-2.5 line-clamp-2 text-[11px] text-zinc-400">
-                        {sig.reasons.slice(0, 2).join(" · ")}
-                      </p>
-                    )}
-                  </div>
-
-                  <div className="mt-3.5 flex items-center justify-between border-t border-zinc-800/80 pt-3">
-                    <Link
-                      href={`/markets?symbol=${encodeURIComponent(sig.symbol)}&timeframe=${encodeURIComponent(sig.timeframe)}`}
-                      onClick={(e) => e.stopPropagation()}
-                      className="inline-flex items-center gap-1 text-xs font-medium text-zinc-400 hover:text-amber-300"
-                    >
-                      <BarChart3 className="h-3.5 w-3.5" /> Ver gráfico
-                    </Link>
-
-                    {isCrypto ? (
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          setSelectedToFollow(sig);
-                        }}
-                        className="inline-flex items-center gap-1.5 rounded-full bg-amber-400 px-3.5 py-1.5 text-xs font-bold text-zinc-950 transition hover:bg-amber-300"
-                      >
-                        <Zap className="h-3.5 w-3.5" />
-                        Seguir en Bybit
-                      </button>
-                    ) : (
-                      <span className="rounded-full bg-zinc-800 px-2.5 py-1 text-[10px] font-semibold text-zinc-400">
-                        {sig.market === "CEDEAR" ? "CEDEAR (BYMA)" : "Acción USA"}
-                      </span>
-                    )}
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        )}
-      </section>
-
-      {/* Scanner Controls */}
-      <section className="surface-card flex flex-wrap items-end justify-between gap-4 rounded-2xl p-5">
-        <div className="flex flex-wrap items-end gap-4">
-          <div>
-            <label className="mb-1.5 block text-[11px] font-semibold text-zinc-400">
-              Temporalidad
-            </label>
-            <div className="flex items-center gap-1 rounded-full border border-zinc-800 bg-[#0A0A0D] p-1">
-              {TIMEFRAMES.map((tf) => (
-                <button
-                  key={tf}
-                  onClick={() => setTimeframe(tf)}
-                  className={`rounded-full px-3.5 py-1 font-mono text-xs font-bold transition ${
-                    timeframe === tf
-                      ? "bg-amber-400 text-zinc-950"
-                      : "text-zinc-400 hover:text-zinc-100"
-                  }`}
-                >
-                  {tf}
-                </button>
-              ))}
-            </div>
-          </div>
-
-          <div>
-            <label className="mb-1.5 block text-[11px] font-semibold text-zinc-400">
-              Mercado
-            </label>
-            <select
-              value={market}
-              onChange={(e) => setMarket(e.target.value as "ALL" | MarketType)}
-              className="rounded-xl border border-zinc-800 bg-[#0A0A0D] px-3 py-2 text-xs text-zinc-200 focus:border-amber-400 focus:outline-none"
-            >
-              <option value="ALL">Todos los mercados</option>
-              <option value="CRYPTO">Crypto (Binance / Bybit)</option>
-              <option value="USA">Acciones USA</option>
-              <option value="CEDEAR">CEDEARs (Argentina)</option>
-            </select>
-          </div>
-
-          <div>
-            <label className="mb-1.5 flex items-center gap-1.5 text-[11px] font-semibold text-zinc-400">
-              <Sliders className="h-3 w-3" />
-              Confianza mínima: <span className="font-mono font-bold text-amber-300">{minScore} pts</span>
-            </label>
-            <input
-              type="range"
-              min={45}
-              max={90}
-              step={5}
-              value={minScore}
-              onChange={(e) => setMinScore(Number(e.target.value))}
-              className="w-36 accent-amber-400"
-            />
-          </div>
-        </div>
-
-        <div className="flex items-center gap-2">
+      {/* Main Two-World Switcher */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="surface-subtle inline-flex rounded-2xl p-1">
           <button
-            onClick={() => void runScan(false)}
-            disabled={loading}
-            className="flex items-center gap-1.5 rounded-full border border-zinc-700 bg-[#0A0A0D] px-4 py-2 text-xs font-semibold text-zinc-200 transition hover:bg-zinc-800 disabled:opacity-50"
+            type="button"
+            onClick={() => setWorldTab("FUTURES")}
+            className={`flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-bold transition ${
+              worldTab === "FUTURES"
+                ? "bg-amber-400 text-zinc-950 shadow-sm"
+                : "text-muted hover:text-main"
+            }`}
           >
-            {loading ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Radar className="h-3.5 w-3.5 text-amber-400" />}
-            Solo Radar
+            <Zap className="h-3.5 w-3.5" />
+            Futuros Perpetuos (Crypto &amp; Acciones Bybit)
+            <span
+              className={`rounded-full px-2 py-0.5 font-mono text-[10px] ${
+                worldTab === "FUTURES" ? "bg-black/15 text-zinc-950" : "bg-zinc-800/80 text-body"
+              }`}
+            >
+              {futuresActiveSignals.length}
+            </span>
           </button>
+
           <button
-            onClick={() => void runScan(true)}
-            disabled={loading}
-            className="flex items-center gap-1.5 rounded-full bg-emerald-500 px-4 py-2 text-xs font-bold text-zinc-950 transition hover:bg-emerald-400 disabled:opacity-50"
+            type="button"
+            onClick={() => setWorldTab("EQUITIES")}
+            className={`flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-bold transition ${
+              worldTab === "EQUITIES"
+                ? "bg-amber-400 text-zinc-950 shadow-sm"
+                : "text-muted hover:text-main"
+            }`}
           >
-            {loading ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Sparkles className="h-3.5 w-3.5" />}
-            Escanear y Emitir Señales
+            <Building2 className="h-3.5 w-3.5" />
+            Inversión en Acciones Reales &amp; CEDEARs (Macro)
           </button>
         </div>
-      </section>
+      </div>
 
       {summary && (
-        <div className="rounded-xl border border-amber-400/30 bg-amber-500/10 px-4 py-2.5 text-xs text-amber-200">
-          {summary}
+        <div className="flex items-center justify-between rounded-xl border border-amber-500/35 bg-amber-500/10 px-4 py-2.5 text-xs text-amber-300">
+          <span>{summary}</span>
+          <button onClick={() => setSummary(null)} className="font-semibold underline">
+            Cerrar
+          </button>
         </div>
       )}
 
-      {/* Radar Results Table */}
-      <section className="surface-card overflow-hidden rounded-2xl">
-        <div className="flex items-center justify-between border-b border-zinc-800/80 px-5 py-3.5">
-          <h2 className="text-sm font-bold text-white">
-            Ranking de Confluencia en Vivo ({radar.length} activos)
-          </h2>
-          <span className="text-xs text-zinc-400">
-            Ordenado de mayor a menor probabilidad técnica
-          </span>
-        </div>
+      {/* =========================================================
+          WORLD 1: FUTUROS PERPETUOS (CRYPTO + STOCK_FUTURES BYBIT)
+         ========================================================= */}
+      {worldTab === "FUTURES" ? (
+        <>
+          <section className="surface-card rounded-2xl p-5">
+            <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-center gap-2.5">
+                <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-amber-500/15 text-amber-400">
+                  <Bell className="h-4 w-4" />
+                </div>
+                <div>
+                  <h2 className="text-sm font-bold text-main">
+                    Alertas Activas de Futuros ({futuresActiveSignals.length})
+                  </h2>
+                  <p className="text-[11px] text-muted">
+                    Señales tácticas SMC (&ge;82/100) en Crypto y Futuros de Acciones (NVDA, TSLA, AAPL, GOOGL, SPY, etc.) con auto-cierre por invalidación en Bybit.
+                  </p>
+                </div>
+              </div>
 
-        {radar.length === 0 ? (
-          <div className="flex flex-col items-center justify-center px-6 py-12 text-center">
-            <Radar className="h-6 w-6 text-amber-400" />
-            <p className="mt-2 text-sm font-medium text-zinc-200">
-              Ejecutá un escaneo para ver el ranking en vivo
-            </p>
-          </div>
-        ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs">
-              <thead className="border-b border-zinc-800/80 bg-[#101013] font-mono text-[10px] uppercase tracking-wider text-zinc-500">
-                <tr>
-                  <th className="px-4 py-2.5">Activo</th>
-                  <th className="px-3 py-2.5">Sesgo / Tipo</th>
-                  <th className="px-3 py-2.5">Confluencia</th>
-                  <th className="px-3 py-2.5 text-right">RSI 14</th>
-                  <th className="px-3 py-2.5 text-right">Entrada</th>
-                  <th className="px-3 py-2.5 text-right">Stop Loss</th>
-                  <th className="px-3 py-2.5 text-right">Take Profit</th>
-                  <th className="px-4 py-2.5 text-right">Acción</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-zinc-800/50">
-                {radar.map((item) => {
-                  const isShort = item.signalType === "SHORT";
-                  return (
-                    <tr
-                      key={`${item.assetId}-${item.timeframe}`}
-                      className={`transition hover:bg-zinc-800/30 ${
-                        item.triggered ? "bg-amber-500/[0.04]" : ""
+              <div className="flex flex-wrap items-center gap-2">
+                <div className="surface-subtle flex items-center gap-1 rounded-full p-1">
+                  {(["ALL", ...TIMEFRAMES] as const).map((tf) => (
+                    <button
+                      key={tf}
+                      type="button"
+                      onClick={() => setAlertsTfFilter(tf)}
+                      className={`rounded-full px-2.5 py-1 font-mono text-[11px] font-bold transition ${
+                        alertsTfFilter === tf ? "btn-primary" : "text-muted hover:text-main"
                       }`}
                     >
-                      <td className="px-4 py-3">
-                        <Link
-                          href={`/markets?symbol=${encodeURIComponent(item.symbol)}&timeframe=${encodeURIComponent(item.timeframe)}`}
-                          className="group flex items-center gap-1.5 font-mono font-bold text-zinc-100 hover:text-amber-300"
-                        >
-                          <BarChart3 className="h-3.5 w-3.5 text-zinc-500 group-hover:text-amber-400" />
-                          <span>
-                            {item.market === "CEDEAR"
-                              ? item.symbol.replace(".CEDEAR", "")
-                              : item.symbol}
-                          </span>
-                        </Link>
-                      </td>
-                      <td className="px-3 py-3 font-mono">
-                        <span
-                          className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
-                            isShort
-                              ? "bg-rose-500/15 text-rose-400"
-                              : "bg-emerald-500/15 text-emerald-400"
-                          }`}
-                        >
-                          {item.signalType}
-                        </span>
-                      </td>
-                      <td className="px-3 py-3 font-mono">
-                        <div className="flex items-center gap-2">
-                          <span
-                            className={`w-7 font-bold tabular-nums ${
-                              item.triggered
-                                ? "text-emerald-400"
-                                : item.score >= 50
-                                  ? "text-amber-300"
-                                  : "text-zinc-400"
-                            }`}
-                          >
-                            {item.score}
-                          </span>
-                          <div className="h-1.5 w-16 overflow-hidden rounded-full bg-zinc-800">
-                            <div
-                              className={`h-full rounded-full ${
-                                item.triggered
-                                  ? "bg-emerald-400"
-                                  : item.score >= 50
-                                    ? "bg-amber-400"
-                                    : "bg-zinc-600"
+                      {tf === "ALL" ? "Todas" : tf}
+                    </button>
+                  ))}
+                </div>
+
+                <select
+                  value={alertsFuturesFilter}
+                  onChange={(e) =>
+                    setAlertsFuturesFilter(
+                      e.target.value as "ALL_FUTURES" | "CRYPTO" | "STOCK_FUTURES",
+                    )
+                  }
+                  className="surface-input rounded-full px-3 py-1.5 text-xs focus:border-amber-400 focus:outline-none"
+                >
+                  <option value="ALL_FUTURES">Futuros: Todos</option>
+                  <option value="CRYPTO">Solo Crypto Perps</option>
+                  <option value="STOCK_FUTURES">Solo Futuros de Acciones</option>
+                </select>
+              </div>
+            </div>
+
+            {futuresActiveSignals.length === 0 ? (
+              <div className="surface-subtle rounded-xl px-4 py-8 text-center text-xs text-muted">
+                No hay alertas activas de Futuros con confianza &ge; 82/100 en este filtro. Tocá{" "}
+                <b className="text-emerald-400">Escanear y Emitir Señales</b> abajo para analizar Crypto y Futuros de Acciones ahora.
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3">
+                {futuresActiveSignals.map((sig) => {
+                  const isShort = sig.type === "SHORT";
+                  const isStockPerp = sig.market === "STOCK_FUTURES";
+                  return (
+                    <div
+                      key={sig.id}
+                      onClick={() => setSelectedToFollow(sig)}
+                      className="surface-subtle group flex cursor-pointer flex-col justify-between rounded-xl p-4 transition hover:border-amber-400/50"
+                    >
+                      <div>
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span className="font-mono text-sm font-bold text-main">
+                              {sig.symbol}
+                            </span>
+                            <span
+                              className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                                isShort
+                                  ? "bg-rose-500/20 text-rose-400"
+                                  : "bg-emerald-500/20 text-emerald-400"
                               }`}
-                              style={{ width: `${item.score}%` }}
-                            />
+                            >
+                              {sig.type}
+                            </span>
+                            <span className="rounded-full bg-zinc-800/80 px-2 py-0.5 font-mono text-[10px] text-body">
+                              {sig.timeframe}
+                            </span>
+                            <span
+                              className={`rounded-full px-2 py-0.5 text-[9px] font-bold ${
+                                isStockPerp
+                                  ? "bg-sky-500/15 text-sky-400"
+                                  : "bg-violet-500/15 text-violet-300"
+                              }`}
+                            >
+                              {isStockPerp ? "FUT. ACCIÓN" : "CRYPTO"}
+                            </span>
+                          </div>
+                          <span className="font-mono text-[11px] text-muted">
+                            {formatTimeAgo(sig.createdAt)}
+                          </span>
+                        </div>
+
+                        {/* Confidence Bar */}
+                        <div className="mt-2.5 flex items-center justify-between text-[11px]">
+                          <span className="text-muted">Confianza SMC</span>
+                          <div className="flex items-center gap-2">
+                            <div className="h-1.5 w-16 overflow-hidden rounded-full bg-zinc-800">
+                              <div
+                                className={`h-full rounded-full ${
+                                  sig.score >= 85
+                                    ? "bg-emerald-400"
+                                    : sig.score >= 70
+                                      ? "bg-amber-400"
+                                      : "bg-zinc-500"
+                                }`}
+                                style={{ width: `${Math.min(100, sig.score)}%` }}
+                              />
+                            </div>
+                            <span className="rounded-full bg-emerald-500/15 px-2 py-0.5 font-mono text-[11px] font-bold text-emerald-400">
+                              {sig.score}/100
+                            </span>
                           </div>
                         </div>
-                      </td>
-                      <td className="px-3 py-3 text-right font-mono tabular-nums text-amber-300">
-                        {item.rsi14 !== null ? item.rsi14.toFixed(1) : "—"}
-                      </td>
-                      <td className="px-3 py-3 text-right font-mono tabular-nums text-zinc-100">
-                        {formatPrice(item.entryPrice, item.currency)}
-                      </td>
-                      <td className="px-3 py-3 text-right font-mono tabular-nums text-rose-400">
-                        {formatPrice(item.stopLoss, item.currency)}
-                      </td>
-                      <td className="px-3 py-3 text-right font-mono tabular-nums text-emerald-400">
-                        {formatPrice(item.takeProfit, item.currency)}
-                      </td>
-                      <td className="px-4 py-3 text-right">
-                        {item.market === "CRYPTO" ? (
-                          <button
-                            type="button"
-                            onClick={() =>
-                              setSelectedToFollow({
-                                symbol: item.symbol,
-                                market: item.market,
-                                timeframe: item.timeframe,
-                                type: item.signalType,
-                                score: item.score,
-                                entryPrice: item.entryPrice,
-                                stopLoss: item.stopLoss,
-                                takeProfit: item.takeProfit,
-                                riskRewardRatio: item.riskRewardRatio,
-                                currency: item.currency,
-                                reasons: item.reasons,
-                              })
-                            }
-                            className="inline-flex items-center gap-1 rounded-full bg-amber-400/15 px-3 py-1 text-[11px] font-bold text-amber-300 ring-1 ring-amber-400/35 hover:bg-amber-400 hover:text-zinc-950"
-                          >
-                            <Zap className="h-3 w-3" /> Bybit
-                          </button>
-                        ) : (
-                          <span className="text-[11px] text-zinc-500">—</span>
+
+                        <div className="mt-2.5 grid grid-cols-3 gap-2 rounded-lg bg-zinc-950/60 p-2.5 font-mono text-[11px] tabular-nums">
+                          <div>
+                            <div className="font-sans text-[10px] text-muted">Entrada</div>
+                            <div className="font-bold text-main">
+                              {formatPrice(sig.entryPrice, sig.currency)}
+                            </div>
+                          </div>
+                          <div>
+                            <div className="font-sans text-[10px] text-emerald-400">TP</div>
+                            <div className="font-bold text-emerald-400">
+                              {formatPrice(sig.takeProfit, sig.currency)}
+                            </div>
+                          </div>
+                          <div>
+                            <div className="font-sans text-[10px] text-rose-400">SL</div>
+                            <div className="font-bold text-rose-400">
+                              {formatPrice(sig.stopLoss, sig.currency)}
+                            </div>
+                          </div>
+                        </div>
+
+                        {sig.reasons.length > 0 && (
+                          <p className="mt-2 line-clamp-2 text-[11px] text-muted">
+                            {sig.reasons.slice(0, 2).join(" · ")}
+                          </p>
                         )}
-                      </td>
-                    </tr>
+                      </div>
+
+                      <div className="mt-3 flex items-center justify-between gap-2 border-t border-theme-soft pt-3">
+                        <Link
+                          href={`/markets?symbol=${encodeURIComponent(sig.symbol)}&timeframe=${encodeURIComponent(sig.timeframe)}`}
+                          onClick={(e) => e.stopPropagation()}
+                          className="inline-flex items-center gap-1 text-[11px] font-medium text-muted hover:text-main"
+                        >
+                          <BarChart3 className="h-3.5 w-3.5" /> Ver gráfico
+                        </Link>
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setSelectedToFollow(sig);
+                          }}
+                          className="inline-flex items-center gap-1.5 rounded-full bg-amber-400 px-3 py-1 text-[11px] font-bold text-zinc-950 transition hover:bg-amber-300"
+                        >
+                          <Zap className="h-3 w-3" />
+                          Seguir en Bybit
+                        </button>
+                      </div>
+                    </div>
                   );
                 })}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </section>
+              </div>
+            )}
+          </section>
 
-      {/* Recent Bybit Executed Orders Log */}
-      {bybitOrders.length > 0 && (
-        <section className="surface-card overflow-hidden rounded-2xl">
-          <div className="border-b border-zinc-800/80 px-5 py-3.5">
-            <h2 className="text-sm font-bold text-white">
-              Últimas Órdenes Enviadas a Bybit ({bybitOrders.length})
-            </h2>
+          {/* Tactical Futures Scanner Controls */}
+          <section className="surface-card rounded-2xl p-5">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="flex flex-wrap items-center gap-2">
+                <Sliders className="h-4 w-4 text-amber-400" />
+                <span className="text-xs font-bold text-main">Escáner de Futuros:</span>
+                <div className="surface-subtle flex items-center gap-1 rounded-full p-1">
+                  {TIMEFRAMES.map((tf) => (
+                    <button
+                      key={tf}
+                      onClick={() => setTimeframe(tf)}
+                      className={`rounded-full px-2.5 py-1 font-mono text-xs font-bold transition ${
+                        timeframe === tf ? "btn-primary" : "text-muted hover:text-main"
+                      }`}
+                    >
+                      {tf}
+                    </button>
+                  ))}
+                </div>
+                <select
+                  value={futuresMarketScan}
+                  onChange={(e) =>
+                    setFuturesMarketScan(
+                      e.target.value as "ALL" | "CRYPTO" | "STOCK_FUTURES",
+                    )
+                  }
+                  className="surface-input rounded-xl px-3 py-1.5 text-xs"
+                >
+                  <option value="ALL">Crypto + Futuros Acciones</option>
+                  <option value="CRYPTO">Solo Crypto</option>
+                  <option value="STOCK_FUTURES">Solo Futuros de Acciones</option>
+                </select>
+                <div className="flex items-center gap-1.5 text-xs text-muted">
+                  <span>Mín:</span>
+                  <input
+                    type="number"
+                    min={50}
+                    max={95}
+                    value={minScore}
+                    onChange={(e) => setMinScore(Number(e.target.value))}
+                    className="surface-input w-16 rounded-lg px-2 py-1 font-mono text-xs"
+                  />
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  onClick={() => void runScan(false)}
+                  disabled={loading}
+                  className="surface-subtle flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-semibold text-main transition hover:border-amber-500/40 disabled:opacity-50"
+                >
+                  {loading ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Radar className="h-3.5 w-3.5 text-amber-400" />}
+                  Solo Radar
+                </button>
+                <button
+                  onClick={() => void runScan(true)}
+                  disabled={loading}
+                  className="flex items-center gap-1.5 rounded-full bg-emerald-500 px-4 py-1.5 text-xs font-bold text-white transition hover:bg-emerald-400 disabled:opacity-50"
+                >
+                  {loading ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Sparkles className="h-3.5 w-3.5" />}
+                  Escanear y Emitir Señales
+                </button>
+              </div>
+            </div>
+
+            {radar.length > 0 && (
+              <div className="mt-4 overflow-x-auto">
+                <table className="w-full text-left text-xs">
+                  <thead className="border-b border-theme bg-[#101013] font-mono text-[10px] uppercase text-muted">
+                    <tr>
+                      <th className="px-3 py-2.5">Activo</th>
+                      <th className="px-3 py-2.5">Tipo</th>
+                      <th className="px-3 py-2.5 text-center">Score SMC</th>
+                      <th className="px-3 py-2.5 text-right">Entrada</th>
+                      <th className="px-3 py-2.5 text-right">TP / SL</th>
+                      <th className="px-3 py-2.5">Motivo principal</th>
+                      <th className="px-3 py-2.5 text-right">Acción</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-zinc-800/50">
+                    {radar.slice(0, 20).map((r) => (
+                      <tr key={`${r.assetId}-${r.timeframe}`} className="hover:bg-zinc-800/30">
+                        <td className="px-3 py-2.5 font-mono font-bold text-main">
+                          {r.symbol}{" "}
+                          <span className="ml-1 rounded bg-zinc-800/80 px-1.5 py-0.5 text-[9px] text-muted">
+                            {r.market === "STOCK_FUTURES" ? "FUT. ACC" : "CRYPTO"}
+                          </span>
+                        </td>
+                        <td className="px-3 py-2.5">
+                          <span
+                            className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                              r.signalType === "SHORT"
+                                ? "bg-rose-500/15 text-rose-400"
+                                : "bg-emerald-500/15 text-emerald-400"
+                            }`}
+                          >
+                            {r.signalType}
+                          </span>
+                        </td>
+                        <td className="px-3 py-2.5 text-center font-mono font-bold text-amber-400">
+                          {r.score}/100
+                        </td>
+                        <td className="px-3 py-2.5 text-right font-mono tabular-nums text-main">
+                          {formatPrice(r.entryPrice, r.currency)}
+                        </td>
+                        <td className="px-3 py-2.5 text-right font-mono text-[11px] tabular-nums">
+                          <span className="text-emerald-400">{formatPrice(r.takeProfit, r.currency)}</span>{" "}
+                          / <span className="text-rose-400">{formatPrice(r.stopLoss, r.currency)}</span>
+                        </td>
+                        <td className="max-w-xs truncate px-3 py-2.5 text-[11px] text-muted">
+                          {r.reasons[0] || "—"}
+                        </td>
+                        <td className="px-3 py-2.5 text-right">
+                          <Link
+                            href={`/markets?symbol=${encodeURIComponent(r.symbol)}&timeframe=${encodeURIComponent(r.timeframe)}`}
+                            className="font-semibold text-amber-400 hover:underline"
+                          >
+                            Gráfico →
+                          </Link>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </section>
+
+          {/* Compact Recent Bybit Orders Link */}
+          {bybitOrders.length > 0 && (
+            <section className="surface-card flex flex-wrap items-center justify-between gap-3 rounded-2xl px-5 py-3.5 text-xs">
+              <div className="flex items-center gap-2 text-body">
+                <CheckCircle2 className="h-4 w-4 text-emerald-400" />
+                <span>
+                  Tenés <b>{bybitOrders.length}</b> orden(es) registradas en Bybit. Seguí tu saldo disponible y PyG en vivo desde tu panel dedicado.
+                </span>
+              </div>
+              <Link
+                href="/trades"
+                className="rounded-full bg-amber-400 px-3.5 py-1.5 text-xs font-bold text-zinc-950 hover:bg-amber-300"
+              >
+                Abrir Mis Operaciones →
+              </Link>
+            </section>
+          )}
+        </>
+      ) : (
+        /* =========================================================
+           WORLD 2: INVERSIÓN EN ACCIONES REALES & CEDEARS (ANÁLISIS MACRO)
+           ========================================================= */
+        <section className="space-y-4">
+          <div className="surface-card flex flex-wrap items-center justify-between gap-3 rounded-2xl p-4">
+            <div>
+              <h2 className="flex items-center gap-2 text-sm font-bold text-main">
+                <Building2 className="h-4 w-4 text-amber-400" />
+                Valuación Macro, Soportes Anuales y Rangos de Compra/Venta (1D / Semanal)
+              </h2>
+              <p className="mt-0.5 text-[11px] text-muted">
+                Evaluado sobre <b>1 a 3 años de historia diaria y semanal</b> (rango 52 semanas, grandes soportes/resistencias macro, Volume Profile anual, EMA 200 Diaria y EMA 50 Semanal) — nunca por ruido de 15m.
+              </p>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="surface-subtle flex items-center gap-1 rounded-full p-1 text-xs">
+                {(
+                  [
+                    { id: "ALL", label: "Todas" },
+                    { id: "COMPRA", label: "Zonas de Compra" },
+                    { id: "VENTA", label: "Zonas de Venta" },
+                  ] as const
+                ).map((f) => (
+                  <button
+                    key={f.id}
+                    type="button"
+                    onClick={() => setEquityActionFilter(f.id)}
+                    className={`rounded-full px-3 py-1 font-semibold transition ${
+                      equityActionFilter === f.id ? "btn-primary" : "text-muted hover:text-main"
+                    }`}
+                  >
+                    {f.label}
+                  </button>
+                ))}
+              </div>
+
+              <button
+                type="button"
+                onClick={() => void loadEquitiesMacro()}
+                disabled={loadingEquities}
+                className="flex items-center gap-1.5 rounded-full bg-amber-400 px-3.5 py-1.5 text-xs font-bold text-zinc-950 hover:bg-amber-300 disabled:opacity-50"
+              >
+                <RefreshCw className={`h-3.5 w-3.5 ${loadingEquities ? "animate-spin" : ""}`} />
+                Re-evaluar Macro
+              </button>
+            </div>
           </div>
-          <div className="overflow-x-auto">
-            <table className="w-full text-left font-mono text-xs">
-              <thead className="border-b border-zinc-800/80 bg-[#101013] text-[10px] uppercase text-zinc-500">
-                <tr>
-                  <th className="px-4 py-2.5">Fecha</th>
-                  <th className="px-3 py-2.5">Par</th>
-                  <th className="px-3 py-2.5">Dirección</th>
-                  <th className="px-3 py-2.5 text-right">Margen / Palanca</th>
-                  <th className="px-3 py-2.5 text-right">Posición</th>
-                  <th className="px-3 py-2.5 text-right">TP / SL</th>
-                  <th className="px-4 py-2.5 text-right">Estado</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-zinc-800/50">
-                {bybitOrders.map((ord) => (
-                  <tr key={ord.id}>
-                    <td className="px-4 py-2.5 text-[11px] text-zinc-400">
-                      {formatTimeAgo(ord.createdAt)}
-                    </td>
-                    <td className="px-3 py-2.5 font-bold text-white">
-                      {ord.symbol}{" "}
-                      <span className="text-[10px] font-normal text-zinc-500">
-                        {ord.testnet ? "(Demo)" : "(Real)"}
-                      </span>
-                    </td>
-                    <td className="px-3 py-2.5">
-                      <span
-                        className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
-                          ord.side === "Sell"
-                            ? "bg-rose-500/15 text-rose-400"
-                            : "bg-emerald-500/15 text-emerald-400"
+
+          {loadingEquities && equitiesMacro.length === 0 ? (
+            <div className="surface-card flex flex-col items-center justify-center rounded-2xl py-16 text-muted">
+              <Loader2 className="h-7 w-7 animate-spin text-amber-400" />
+              <p className="mt-3 text-xs">
+                Analizando 2 años de velas diarias/semanales, soportes macro y rango de 52 semanas...
+              </p>
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+              {filteredEquities.map((eq) => {
+                const isBuy = eq.action === "COMPRA";
+                const valBadgeColor =
+                  eq.valuationLabel === "DESCUENTO PROFUNDO"
+                    ? "bg-emerald-500/20 text-emerald-400"
+                    : eq.valuationLabel === "VALUACIÓN ATRACTIVA"
+                      ? "bg-teal-500/20 text-teal-400"
+                      : eq.valuationLabel === "SOBREVALUADA"
+                        ? "bg-rose-500/20 text-rose-400"
+                        : eq.valuationLabel === "ZONA EXIGENTE"
+                          ? "bg-orange-500/20 text-orange-400"
+                          : "surface-subtle text-muted";
+
+                return (
+                  <div
+                    key={eq.symbol}
+                    className={`surface-card flex flex-col justify-between rounded-2xl p-5 ${
+                      eq.triggered
+                        ? isBuy
+                          ? "border-emerald-500/40"
+                          : "border-rose-500/40"
+                        : ""
+                    }`}
+                  >
+                    <div>
+                      {/* Card Header */}
+                      <div className="flex flex-wrap items-start justify-between gap-2">
+                        <div>
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="font-mono text-base font-bold text-main">
+                              {eq.symbol}
+                            </span>
+                            <span className="text-xs text-muted">{eq.displayName}</span>
+                            {eq.cedearRatio && (
+                              <span className="rounded-full bg-amber-500/15 px-2 py-0.5 font-mono text-[10px] font-semibold text-amber-400">
+                                CEDEAR {eq.cedearRatio}:1
+                              </span>
+                            )}
+                          </div>
+                          <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+                            <span className={`rounded-full px-2.5 py-0.5 text-[10px] font-bold ${valBadgeColor}`}>
+                              {eq.valuationLabel}
+                            </span>
+                            <span
+                              className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[10px] font-bold ${
+                                isBuy
+                                  ? "bg-emerald-500/15 text-emerald-400"
+                                  : "bg-rose-500/15 text-rose-400"
+                              }`}
+                            >
+                              {isBuy ? (
+                                <TrendingUp className="h-3 w-3" />
+                              ) : (
+                                <TrendingDown className="h-3 w-3" />
+                              )}
+                              {eq.triggered
+                                ? isBuy
+                                  ? "OPORTUNIDAD DE COMPRA"
+                                  : "ZONA DE TOMA DE GANANCIAS"
+                                : isBuy
+                                  ? "SEGUIMIENTO COMPRA"
+                                  : "SEGUIMIENTO VENTA"}
+                            </span>
+                          </div>
+                        </div>
+
+                        <div className="text-right font-mono tabular-nums">
+                          <div className="text-lg font-bold text-main">
+                            ${eq.currentPrice.toFixed(2)}{" "}
+                            <span className="text-[11px] font-normal text-muted">USD</span>
+                          </div>
+                          <div className="text-[11px] font-bold text-amber-400">
+                            Score Macro: {eq.score}/100
+                          </div>
+                        </div>
+                      </div>
+
+                      {/* Plain-Spanish Equity Research Thesis */}
+                      <p className="mt-3 rounded-xl border border-theme-soft bg-zinc-950/40 p-3 text-xs leading-relaxed text-body">
+                        {eq.investmentThesis}
+                      </p>
+
+                      {/* Actionable Accumulation / Distribution RANGE Box */}
+                      <div
+                        className={`mt-3 rounded-xl border p-3 ${
+                          isBuy
+                            ? "border-emerald-500/35 bg-emerald-500/[0.06]"
+                            : "border-rose-500/35 bg-rose-500/[0.06]"
                         }`}
                       >
-                        {ord.side === "Sell" ? "SHORT" : "LONG"}
-                      </span>
-                    </td>
-                    <td className="px-3 py-2.5 text-right text-amber-300">
-                      ${ord.marginUsd.toFixed(2)} · x{ord.leverage}
-                    </td>
-                    <td className="px-3 py-2.5 text-right text-zinc-200">
-                      ${ord.notionalUsd.toFixed(2)} ({ord.qty})
-                    </td>
-                    <td className="px-3 py-2.5 text-right text-[11px]">
-                      <span className="text-emerald-400">
-                        {ord.takeProfit ? `$${ord.takeProfit}` : "—"}
-                      </span>{" "}
-                      /{" "}
-                      <span className="text-rose-400">
-                        {ord.stopLoss ? `$${ord.stopLoss}` : "—"}
-                      </span>
-                    </td>
-                    <td className="px-4 py-2.5 text-right">
-                      {ord.status === "SIMULATED" ? (
-                        <span className="inline-flex items-center gap-1 text-amber-300">
-                          <CheckCircle2 className="h-3.5 w-3.5" /> Simulada (Demo)
-                        </span>
-                      ) : ord.status === "SUBMITTED" ? (
-                        <span className="inline-flex items-center gap-1 text-emerald-400">
-                          <CheckCircle2 className="h-3.5 w-3.5" /> Enviada
-                        </span>
-                      ) : (
-                        <span
-                          className="inline-flex items-center gap-1 text-rose-400"
-                          title={ord.error || ""}
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <span
+                            className={`text-[11px] font-bold ${
+                              isBuy ? "text-emerald-400" : "text-rose-400"
+                            }`}
+                          >
+                            {isBuy ? "Rango sugerido de compra:" : "Rango sugerido de venta / toma:"}
+                          </span>
+                          <span className="font-mono text-sm font-bold tabular-nums text-main">
+                            ${eq.entryZoneLow.toFixed(2)} – ${eq.entryZoneHigh.toFixed(2)} USD
+                          </span>
+                        </div>
+                        {eq.cedearZoneLowArs && eq.cedearZoneHighArs && (
+                          <div className="mt-1 flex items-center justify-between font-mono text-[11px] text-amber-400">
+                            <span className="font-sans">Equivalente CEDEAR (ARS):</span>
+                            <span className="font-bold">
+                              {formatPrice(eq.cedearZoneLowArs, "ARS")} –{" "}
+                              {formatPrice(eq.cedearZoneHighArs, "ARS")}
+                            </span>
+                          </div>
+                        )}
+                      </div>
+
+                      {/* 52-Week Range Visual Gauge */}
+                      <div className="mt-3.5">
+                        <div className="mb-1 flex items-center justify-between font-mono text-[10px] text-muted">
+                          <span>Mín 52s: ${eq.low52w.toFixed(2)}</span>
+                          <span className="font-semibold text-body">
+                            Percentil {eq.range52wPercentile}% ({eq.drawdownFrom52wHighPct}% desde máx.)
+                          </span>
+                          <span>Máx 52s: ${eq.high52w.toFixed(2)}</span>
+                        </div>
+                        <div className="surface-subtle relative h-2 w-full overflow-hidden rounded-full">
+                          <div className="absolute inset-y-0 left-0 w-[30%] bg-emerald-500/25" />
+                          <div className="absolute inset-y-0 right-0 w-[20%] bg-rose-500/25" />
+                          <div
+                            className="absolute top-0 h-full w-2.5 -translate-x-1/2 rounded-full bg-amber-400 shadow"
+                            style={{ left: `${eq.range52wPercentile}%` }}
+                          />
+                        </div>
+                      </div>
+
+                      {/* Macro Technical Specs */}
+                      <div className="surface-subtle mt-3 grid grid-cols-2 gap-2 rounded-xl p-2.5 font-mono text-[11px] tabular-nums sm:grid-cols-4">
+                        <div>
+                          <div className="font-sans text-[10px] text-muted">Soporte Macro</div>
+                          <div className="font-bold text-emerald-400">
+                            ${eq.macroSupport?.toFixed(2) ?? "—"}
+                          </div>
+                        </div>
+                        <div>
+                          <div className="font-sans text-[10px] text-muted">Resist. Macro</div>
+                          <div className="font-bold text-rose-400">
+                            ${eq.macroResistance?.toFixed(2) ?? "—"}
+                          </div>
+                        </div>
+                        <div>
+                          <div className="font-sans text-[10px] text-muted">EMA 200 (1D)</div>
+                          <div className="font-bold text-amber-400">
+                            ${eq.ema200Daily?.toFixed(2) ?? "—"}
+                          </div>
+                        </div>
+                        <div>
+                          <div className="font-sans text-[10px] text-muted">RSI 1D / 1W</div>
+                          <div className="font-bold text-main">
+                            {eq.dailyRsi14 ?? "—"} / {eq.weeklyRsi14 ?? "—"}
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Footer Links */}
+                    <div className="mt-3.5 flex flex-wrap items-center justify-between gap-2 border-t border-theme-soft pt-3 text-[11px]">
+                      <div className="font-mono text-muted">
+                        Obj. Macro: <b className="text-emerald-400">${eq.takeProfit.toFixed(2)}</b> · Stop:{" "}
+                        <b className="text-rose-400">${eq.stopLoss.toFixed(2)}</b> (R:R 1:{eq.riskRewardRatio})
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <Link
+                          href={`/markets?symbol=${encodeURIComponent(eq.symbol)}&timeframe=1d`}
+                          className="surface-subtle inline-flex items-center gap-1 rounded-full px-3 py-1 font-semibold text-body hover:text-main"
                         >
-                          <XCircle className="h-3.5 w-3.5" /> Error
-                        </span>
-                      )}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+                          <BarChart3 className="h-3.5 w-3.5" />
+                          Gráfico 1D (USD)
+                        </Link>
+                        {eq.cedearSymbol && (
+                          <Link
+                            href={`/markets?symbol=${encodeURIComponent(eq.cedearSymbol)}&timeframe=1d`}
+                            className="inline-flex items-center gap-1 rounded-full bg-amber-500/15 px-3 py-1 font-semibold text-amber-400 hover:bg-amber-500/25"
+                          >
+                            CEDEAR (ARS)
+                          </Link>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
         </section>
       )}
 

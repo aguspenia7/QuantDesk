@@ -646,8 +646,10 @@ export function evaluateConfluenceSignal(
 
   const signalType: SignalType =
     direction === "BEARISH"
-      ? "SHORT"
-      : market === "CRYPTO"
+      ? market === "CRYPTO" || market === "STOCK_FUTURES"
+        ? "SHORT"
+        : "VENTA"
+      : market === "CRYPTO" || market === "STOCK_FUTURES"
         ? "LONG"
         : "COMPRA";
 

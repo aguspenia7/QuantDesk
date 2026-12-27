@@ -160,19 +160,97 @@ export async function getBybitInstrumentInfo(
   const clean = symbol.trim().toUpperCase();
   const baseUrl = getBaseUrl(testnet);
 
-  const [instRes, tickerRes] = await Promise.all([
-    fetch(
-      `${baseUrl}/v5/market/instruments-info?category=linear&symbol=${encodeURIComponent(clean)}`,
-      { cache: "no-store", signal: AbortSignal.timeout(8_000) },
-    ),
-    fetch(
-      `${baseUrl}/v5/market/tickers?category=linear&symbol=${encodeURIComponent(clean)}`,
-      { cache: "no-store", signal: AbortSignal.timeout(8_000) },
-    ),
-  ]);
+  // Support Equity Perpetuals ("NVDA-PERP" -> probe Bybit linear symbols NVDAUSDT / NVDAXUSDT)
+  const isEquityPerp = clean.endsWith("-PERP");
+  const baseTicker = isEquityPerp ? clean.replace(/-PERP$/, "") : clean;
+  const candidates = isEquityPerp
+    ? [`${baseTicker}USDT`, `${baseTicker}XUSDT`, `${baseTicker}USD`]
+    : [clean];
 
-  if (!instRes.ok || !tickerRes.ok) {
+  for (const candidate of candidates) {
     try {
+      const [instRes, tickerRes] = await Promise.all([
+        fetch(
+          `${baseUrl}/v5/market/instruments-info?category=linear&symbol=${encodeURIComponent(candidate)}`,
+          { cache: "no-store", signal: AbortSignal.timeout(7_000) },
+        ),
+        fetch(
+          `${baseUrl}/v5/market/tickers?category=linear&symbol=${encodeURIComponent(candidate)}`,
+          { cache: "no-store", signal: AbortSignal.timeout(7_000) },
+        ),
+      ]);
+
+      if (instRes.ok && tickerRes.ok) {
+        const instJson = (await instRes.json()) as {
+          result?: {
+            list?: Array<{
+              symbol: string;
+              priceFilter?: { tickSize?: string };
+              lotSizeFilter?: {
+                minOrderQty?: string;
+                qtyStep?: string;
+                minNotionalValue?: string;
+              };
+              leverageFilter?: { maxLeverage?: string };
+            }>;
+          };
+        };
+
+        const tickerJson = (await tickerRes.json()) as {
+          result?: { list?: Array<{ lastPrice?: string; markPrice?: string }> };
+        };
+
+        const inst = instJson.result?.list?.[0];
+        const ticker = tickerJson.result?.list?.[0];
+        if (inst && ticker) {
+          const lastPrice = Number(ticker.lastPrice || ticker.markPrice || 0);
+          if (Number.isFinite(lastPrice) && lastPrice > 0) {
+            return {
+              symbol: inst.symbol,
+              tickSize: inst.priceFilter?.tickSize || "0.01",
+              qtyStep: inst.lotSizeFilter?.qtyStep || "0.01",
+              minOrderQty: Number(inst.lotSizeFilter?.minOrderQty || 0.01),
+              minNotionalValue: Number(inst.lotSizeFilter?.minNotionalValue || 5),
+              maxLeverage: Math.floor(Number(inst.leverageFilter?.maxLeverage || 25)),
+              lastPrice,
+            };
+          }
+        }
+      }
+    } catch {
+      // Try next candidate
+    }
+  }
+
+  // Fallback for cloud geo-block or Bybit TradFi equity perpetuals (price via Binance or Yahoo Finance)
+  try {
+    if (isEquityPerp) {
+      const yRes = await fetch(
+        `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(baseTicker)}?interval=1d&range=5d`,
+        {
+          cache: "no-store",
+          signal: AbortSignal.timeout(6_000),
+          headers: { "User-Agent": "Mozilla/5.0" },
+        },
+      );
+      if (yRes.ok) {
+        const yJson = (await yRes.json()) as {
+          chart?: { result?: Array<{ meta?: { regularMarketPrice?: number } }> };
+        };
+        const px = Number(yJson.chart?.result?.[0]?.meta?.regularMarketPrice || 0);
+        if (Number.isFinite(px) && px > 0) {
+          return {
+            symbol: `${baseTicker}USDT`,
+            tickSize: "0.01",
+            qtyStep: "0.01",
+            minOrderQty: 0.01,
+            minNotionalValue: 5,
+            maxLeverage: 20,
+            lastPrice: px,
+          };
+        }
+      }
+    } else {
       const fallbackRes = await fetch(
         `https://data-api.binance.vision/api/v3/ticker/price?symbol=${encodeURIComponent(clean)}`,
         { cache: "no-store", signal: AbortSignal.timeout(6_000) },
@@ -194,47 +272,11 @@ export async function getBybitInstrumentInfo(
           };
         }
       }
-    } catch {
-      // Ignore fallback error
     }
-    return null;
+  } catch {
+    // Ignore fallback error
   }
-
-  const instJson = (await instRes.json()) as {
-    result?: {
-      list?: Array<{
-        symbol: string;
-        priceFilter?: { tickSize?: string };
-        lotSizeFilter?: {
-          minOrderQty?: string;
-          qtyStep?: string;
-          minNotionalValue?: string;
-        };
-        leverageFilter?: { maxLeverage?: string };
-      }>;
-    };
-  };
-
-  const tickerJson = (await tickerRes.json()) as {
-    result?: { list?: Array<{ lastPrice?: string; markPrice?: string }> };
-  };
-
-  const inst = instJson.result?.list?.[0];
-  const ticker = tickerJson.result?.list?.[0];
-  if (!inst || !ticker) return null;
-
-  const lastPrice = Number(ticker.lastPrice || ticker.markPrice || 0);
-  if (!Number.isFinite(lastPrice) || lastPrice <= 0) return null;
-
-  return {
-    symbol: inst.symbol,
-    tickSize: inst.priceFilter?.tickSize || "0.01",
-    qtyStep: inst.lotSizeFilter?.qtyStep || "0.01",
-    minOrderQty: Number(inst.lotSizeFilter?.minOrderQty || 0.01),
-    minNotionalValue: Number(inst.lotSizeFilter?.minNotionalValue || 5),
-    maxLeverage: Math.floor(Number(inst.leverageFilter?.maxLeverage || 50)),
-    lastPrice,
-  };
+  return null;
 }
 
 function safeNum(val: string | number | undefined | null, fallback = 0): number {

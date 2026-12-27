@@ -96,6 +96,10 @@ export async function getMarketCandlesWithAnalysis(
   if (market === "CRYPTO") {
     candles = await fetchBinanceCandles(dbAsset.symbol, timeframe, 500);
     displayCurrency = "USDT";
+  } else if (market === "STOCK_FUTURES") {
+    const underlyingTicker = dbAsset.baseSymbol || dbAsset.symbol.replace(/-PERP$/, "");
+    candles = await fetchYahooCandles(underlyingTicker, timeframe, 500);
+    displayCurrency = "USDT";
   } else if (market === "USA") {
     candles = await fetchYahooCandles(dbAsset.symbol, timeframe, 500);
     displayCurrency = "USD";

@@ -23,13 +23,27 @@ const RAW_DEFAULT_ASSETS: Array<{
   cedearRatio: number | null;
   currency: "USDT" | "USD" | "ARS";
 }> = [
-  // Crypto (Binance USDT pairs)
+  // Crypto (Binance / Bybit USDT Perpetuals)
   { symbol: "BTCUSDT", displayName: "Bitcoin", market: "CRYPTO", baseSymbol: "BTC", cedearRatio: null, currency: "USDT" },
   { symbol: "ETHUSDT", displayName: "Ethereum", market: "CRYPTO", baseSymbol: "ETH", cedearRatio: null, currency: "USDT" },
   { symbol: "SOLUSDT", displayName: "Solana", market: "CRYPTO", baseSymbol: "SOL", cedearRatio: null, currency: "USDT" },
   { symbol: "BNBUSDT", displayName: "BNB", market: "CRYPTO", baseSymbol: "BNB", cedearRatio: null, currency: "USDT" },
   { symbol: "XRPUSDT", displayName: "XRP", market: "CRYPTO", baseSymbol: "XRP", cedearRatio: null, currency: "USDT" },
   { symbol: "LINKUSDT", displayName: "Chainlink", market: "CRYPTO", baseSymbol: "LINK", cedearRatio: null, currency: "USDT" },
+
+  // Futuros Perpetuos de Acciones (Bybit Perps — Trading Long/Short)
+  { symbol: "NVDA-PERP", displayName: "NVIDIA Perpetuo", market: "STOCK_FUTURES", baseSymbol: "NVDA", cedearRatio: null, currency: "USDT" },
+  { symbol: "TSLA-PERP", displayName: "Tesla Perpetuo", market: "STOCK_FUTURES", baseSymbol: "TSLA", cedearRatio: null, currency: "USDT" },
+  { symbol: "AAPL-PERP", displayName: "Apple Perpetuo", market: "STOCK_FUTURES", baseSymbol: "AAPL", cedearRatio: null, currency: "USDT" },
+  { symbol: "MSFT-PERP", displayName: "Microsoft Perpetuo", market: "STOCK_FUTURES", baseSymbol: "MSFT", cedearRatio: null, currency: "USDT" },
+  { symbol: "AMZN-PERP", displayName: "Amazon Perpetuo", market: "STOCK_FUTURES", baseSymbol: "AMZN", cedearRatio: null, currency: "USDT" },
+  { symbol: "META-PERP", displayName: "Meta Perpetuo", market: "STOCK_FUTURES", baseSymbol: "META", cedearRatio: null, currency: "USDT" },
+  { symbol: "GOOGL-PERP", displayName: "Alphabet Perpetuo", market: "STOCK_FUTURES", baseSymbol: "GOOGL", cedearRatio: null, currency: "USDT" },
+  { symbol: "AMD-PERP", displayName: "AMD Perpetuo", market: "STOCK_FUTURES", baseSymbol: "AMD", cedearRatio: null, currency: "USDT" },
+  { symbol: "PLTR-PERP", displayName: "Palantir Perpetuo", market: "STOCK_FUTURES", baseSymbol: "PLTR", cedearRatio: null, currency: "USDT" },
+  { symbol: "COIN-PERP", displayName: "Coinbase Perpetuo", market: "STOCK_FUTURES", baseSymbol: "COIN", cedearRatio: null, currency: "USDT" },
+  { symbol: "SPY-PERP", displayName: "S&P 500 Perpetuo", market: "STOCK_FUTURES", baseSymbol: "SPY", cedearRatio: null, currency: "USDT" },
+  { symbol: "QQQ-PERP", displayName: "Nasdaq 100 Perpetuo", market: "STOCK_FUTURES", baseSymbol: "QQQ", cedearRatio: null, currency: "USDT" },
 
   // Acciones y ETFs USA
   { symbol: "AAPL", displayName: "Apple Inc.", market: "USA", baseSymbol: "AAPL", cedearRatio: null, currency: "USD" },

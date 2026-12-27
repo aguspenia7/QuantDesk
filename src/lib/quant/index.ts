@@ -133,6 +133,7 @@ export function computeTechnicalAnalysis(candles: Candle[]): TechnicalAnalysisRe
   };
 }
 
+export * from "./equity-investment";
 export * from "./indicators";
 export * from "./invalidation";
 export * from "./smc";

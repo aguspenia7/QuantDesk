@@ -3,7 +3,7 @@ import { computeTechnicalAnalysis } from "./index";
 import { evaluateConfluenceSignal } from "./signals";
 
 export interface SignalInvalidationInput {
-  type: "COMPRA" | "LONG" | "SHORT";
+  type: "COMPRA" | "VENTA" | "LONG" | "SHORT";
   timeframe: Timeframe;
   entryPrice: number;
   candleTimestampSec: number;
@@ -62,7 +62,7 @@ export function checkSignalInvalidation(
 
   const analysis = computeTechnicalAnalysis(evalCandles);
   const close = lastClosed.close;
-  const isShort = signal.type === "SHORT";
+  const isShort = signal.type === "SHORT" || signal.type === "VENTA";
   const reasonsJoined = signal.reasons.join(" ").toUpperCase();
 
   const ema200 = analysis.latest.ema200;

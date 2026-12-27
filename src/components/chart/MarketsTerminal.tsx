@@ -41,7 +41,7 @@ interface AssetSignalRecord {
   symbol: string;
   market: MarketType;
   timeframe: Timeframe;
-  type: "COMPRA" | "LONG" | "SHORT";
+  type: "COMPRA" | "VENTA" | "LONG" | "SHORT";
   status: "ACTIVE" | "WON" | "LOST" | "CANCELLED" | "INVALIDATED";
   score: number;
   entryPrice: number;
@@ -308,11 +308,12 @@ export function MarketsTerminal() {
             />
           </div>
 
-          <div className="surface-subtle grid grid-cols-4 gap-1 rounded-xl p-1">
+          <div className="surface-subtle grid grid-cols-5 gap-1 rounded-xl p-1">
             {(
               [
                 { id: "ALL", label: "Todos" },
                 { id: "CRYPTO", label: "Crypto" },
+                { id: "STOCK_FUTURES", label: "Fut.Acc" },
                 { id: "USA", label: "USA" },
                 { id: "CEDEAR", label: "CEDEAR" },
               ] as const
@@ -364,12 +365,18 @@ export function MarketsTerminal() {
                       className={`rounded-full px-1.5 py-0.5 text-[10px] font-semibold ${
                         item.market === "CRYPTO"
                           ? "bg-violet-500/15 text-violet-300"
-                          : item.market === "USA"
-                            ? "bg-teal-500/15 text-teal-300"
-                            : "bg-amber-500/15 text-amber-300"
+                          : item.market === "STOCK_FUTURES"
+                            ? "bg-sky-500/15 text-sky-400"
+                            : item.market === "USA"
+                              ? "bg-teal-500/15 text-teal-300"
+                              : "bg-amber-500/15 text-amber-300"
                       }`}
                     >
-                      {item.market === "CEDEAR" ? `${item.cedearRatio}:1` : item.market}
+                      {item.market === "CEDEAR"
+                        ? `${item.cedearRatio}:1`
+                        : item.market === "STOCK_FUTURES"
+                          ? "PERP"
+                          : item.market}
                     </span>
                   </div>
                   <div className="mt-0.5 truncate text-[11px] text-muted">
@@ -417,16 +424,20 @@ export function MarketsTerminal() {
                       className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${
                         activeAsset.market === "CRYPTO"
                           ? "bg-violet-500/15 text-violet-300"
-                          : activeAsset.market === "USA"
-                            ? "bg-teal-500/15 text-teal-300"
-                            : "bg-amber-500/15 text-amber-300"
+                          : activeAsset.market === "STOCK_FUTURES"
+                            ? "bg-sky-500/15 text-sky-400"
+                            : activeAsset.market === "USA"
+                              ? "bg-teal-500/15 text-teal-300"
+                              : "bg-amber-500/15 text-amber-300"
                       }`}
                     >
                       {activeAsset.market === "CRYPTO"
-                        ? "Crypto"
-                        : activeAsset.market === "USA"
-                          ? "USA"
-                          : "CEDEAR"}
+                        ? "Crypto Perp"
+                        : activeAsset.market === "STOCK_FUTURES"
+                          ? "Futuro Acción (Bybit)"
+                          : activeAsset.market === "USA"
+                            ? "Acción Real USA"
+                            : "CEDEAR"}
                     </span>
                   )}
                 </div>
@@ -607,7 +618,8 @@ export function MarketsTerminal() {
                 </div>
               </div>
               <div className="flex items-center gap-3">
-                {highlightedSignal.market === "CRYPTO" && (
+                {(highlightedSignal.market === "CRYPTO" ||
+                  highlightedSignal.market === "STOCK_FUTURES") && (
                   <button
                     type="button"
                     onClick={() => setFollowSignal(highlightedSignal)}

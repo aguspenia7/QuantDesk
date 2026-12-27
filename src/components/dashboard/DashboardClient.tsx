@@ -30,9 +30,9 @@ export interface SignalRecord {
   id: string;
   assetId: string;
   symbol: string;
-  market: "CRYPTO" | "USA" | "CEDEAR";
+  market: "CRYPTO" | "STOCK_FUTURES" | "USA" | "CEDEAR";
   timeframe: "1m" | "5m" | "15m" | "1h" | "4h" | "1d";
-  type: "COMPRA" | "LONG" | "SHORT";
+  type: "COMPRA" | "VENTA" | "LONG" | "SHORT";
   status: "ACTIVE" | "WON" | "LOST" | "CANCELLED" | "INVALIDATED";
   score: number;
   entryPrice: number;
@@ -346,11 +346,12 @@ export function DashboardClient() {
 
       {/* Market Win-Rate Breakdown */}
       {kpis && (
-        <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
           {(
             [
-              { key: "CRYPTO", label: "Criptomonedas", badge: "text-violet-300 bg-violet-500/15" },
-              { key: "USA", label: "Acciones USA", badge: "text-teal-300 bg-teal-500/15" },
+              { key: "CRYPTO", label: "Crypto Perps", badge: "text-violet-300 bg-violet-500/15" },
+              { key: "STOCK_FUTURES", label: "Futuros Acciones", badge: "text-sky-400 bg-sky-500/15" },
+              { key: "USA", label: "Acciones Reales", badge: "text-teal-300 bg-teal-500/15" },
               { key: "CEDEAR", label: "CEDEARs (ARS)", badge: "text-amber-300 bg-amber-500/15" },
             ] as const
           ).map((m) => {
@@ -412,8 +413,9 @@ export function DashboardClient() {
               className="rounded-lg border border-zinc-800 bg-[#0A0A0D] px-2.5 py-1.5 text-xs text-zinc-200 focus:border-amber-500 focus:outline-none"
             >
               <option value="ALL">Mercado: Todos</option>
-              <option value="CRYPTO">Crypto</option>
-              <option value="USA">Acciones USA</option>
+              <option value="CRYPTO">Crypto Perps</option>
+              <option value="STOCK_FUTURES">Futuros de Acciones</option>
+              <option value="USA">Acciones Reales USA</option>
               <option value="CEDEAR">CEDEARs</option>
             </select>
 
@@ -424,6 +426,7 @@ export function DashboardClient() {
             >
               <option value="ALL">Tipo: Todos</option>
               <option value="COMPRA">COMPRA</option>
+              <option value="VENTA">VENTA</option>
               <option value="LONG">LONG</option>
               <option value="SHORT">SHORT</option>
             </select>
@@ -497,7 +500,7 @@ export function DashboardClient() {
                 </tr>
               ) : (
                 data.signals.map((sig) => {
-                  const isShort = sig.type === "SHORT";
+                  const isShort = sig.type === "SHORT" || sig.type === "VENTA";
                   const livePrice = livePriceMap.get(sig.symbol);
                   const livePnl =
                     sig.status === "ACTIVE" && livePrice
@@ -534,12 +537,14 @@ export function DashboardClient() {
                               className={`rounded px-1 py-0.5 text-[9px] font-semibold ${
                                 sig.market === "CRYPTO"
                                   ? "bg-violet-500/15 text-violet-300"
-                                  : sig.market === "USA"
-                                    ? "bg-amber-500/15 text-amber-300"
-                                    : "bg-amber-500/15 text-amber-300"
+                                  : sig.market === "STOCK_FUTURES"
+                                    ? "bg-sky-500/15 text-sky-400"
+                                    : sig.market === "USA"
+                                      ? "bg-teal-500/15 text-teal-300"
+                                      : "bg-amber-500/15 text-amber-300"
                               }`}
                             >
-                              {sig.market}
+                              {sig.market === "STOCK_FUTURES" ? "FUT. ACC" : sig.market}
                             </span>
                           </Link>
                         </td>
@@ -612,7 +617,8 @@ export function DashboardClient() {
                         </td>
                         <td className="px-4 py-2.5 text-right">
                           <div className="flex items-center justify-end gap-1">
-                            {sig.status === "ACTIVE" && sig.market === "CRYPTO" && (
+                            {sig.status === "ACTIVE" &&
+                              (sig.market === "CRYPTO" || sig.market === "STOCK_FUTURES") && (
                               <button
                                 onClick={() => setFollowSignal(sig)}
                                 className="inline-flex items-center gap-1 rounded-full bg-amber-400/15 px-2.5 py-1 font-mono text-[10px] font-bold text-amber-300 ring-1 ring-amber-400/35 hover:bg-amber-400 hover:text-zinc-950"

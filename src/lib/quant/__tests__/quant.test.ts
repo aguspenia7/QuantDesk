@@ -12,6 +12,7 @@ import {
   checkSignalInvalidation,
   computeTechnicalAnalysis,
   detectSupportResistance,
+  evaluateEquityInvestment,
 } from "../index";
 import { evaluateConfluenceSignal } from "../signals";
 
@@ -290,5 +291,35 @@ describe("Quant Indicators & Smart Money (SMC) Engine", () => {
     );
 
     expect(inv.invalidated).toBe(false);
+  });
+
+  it("evaluates Real Equity Macro Investment at 52w low with actionable buy range and Spanish thesis", () => {
+    // 260 daily candles: rallies up to 360, then pulls back into macro support around 285 (-21% from 52w high)
+    const closes: number[] = [];
+    for (let i = 0; i < 160; i++) {
+      closes.push(280 + i * 0.5 + Math.sin(i / 8) * 6);
+    }
+    for (let i = 0; i < 100; i++) {
+      closes.push(Math.max(282, 360 - i * 0.8 + Math.sin(i / 6) * 4));
+    }
+    closes.push(286);
+
+    const dailyCandles: Candle[] = closes.map((close, idx) => ({
+      time: 1_700_000_000 + idx * 86_400,
+      open: idx === 0 ? close : closes[idx - 1],
+      high: close + 2.5,
+      low: close - 2.5,
+      close,
+      volume: 10_000,
+    }));
+
+    const res = evaluateEquityInvestment(dailyCandles, "GOOGL", "Alphabet Inc.");
+    expect(res).not.toBeNull();
+    expect(res!.action).toBe("COMPRA");
+    expect(res!.range52wPercentile).toBeLessThan(25);
+    expect(res!.drawdownFrom52wHighPct).toBeLessThan(-15);
+    expect(res!.entryZoneLow).toBeLessThan(res!.entryZoneHigh);
+    expect(res!.investmentThesis).toContain("GOOGL");
+    expect(res!.investmentThesis).toContain("Posible compra en el rango de");
   });
 });

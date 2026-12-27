@@ -83,7 +83,7 @@ export async function trackActiveSignals(): Promise<TrackResult> {
     const currentPrice = priceBySymbol.get(sig.symbol);
     if (currentPrice === undefined) continue;
 
-    const isShort = sig.type === "SHORT";
+    const isShort = sig.type === "SHORT" || sig.type === "VENTA";
     let newStatus: "WON" | "LOST" | "INVALIDATED" | null = null;
     let exitPrice = currentPrice;
     let invalidationReason: string | null = null;
@@ -117,7 +117,9 @@ export async function trackActiveSignals(): Promise<TrackResult> {
       const ticker =
         market === "CEDEAR"
           ? sig.asset.baseSymbol || sig.symbol.replace(".CEDEAR", "")
-          : sig.symbol;
+          : market === "STOCK_FUTURES"
+            ? sig.asset.baseSymbol || sig.symbol.replace(/-PERP$/, "")
+            : sig.symbol;
       const memoKey = `${market === "CRYPTO" ? "CRYPTO" : "USA"}:${ticker}:${tf}`;
       const lastChecked = lastCandleCheckMap.get(memoKey) ?? 0;
 
@@ -163,7 +165,7 @@ export async function trackActiveSignals(): Promise<TrackResult> {
 
             const inv = checkSignalInvalidation(
               {
-                type: sig.type as "COMPRA" | "LONG" | "SHORT",
+                type: sig.type as "COMPRA" | "VENTA" | "LONG" | "SHORT",
                 timeframe: tf,
                 entryPrice: entryForEval,
                 candleTimestampSec: Math.floor(sig.candleTimestamp.getTime() / 1000),
@@ -214,7 +216,7 @@ export async function trackActiveSignals(): Promise<TrackResult> {
 
     // 4. AUTO-CLOSE IN BYBIT: if the signal was INVALIDATED and the user followed THIS signal in Bybit,
     // automatically submit a reduceOnly market close so the user exits early before hitting full SL!
-    if (newStatus === "INVALIDATED" && sig.market === "CRYPTO") {
+    if (newStatus === "INVALIDATED" && (sig.market === "CRYPTO" || sig.market === "STOCK_FUTURES")) {
       try {
         const followedOrders = await prisma.bybitOrder.findMany({
           where: {
@@ -246,8 +248,14 @@ export async function trackActiveSignals(): Promise<TrackResult> {
             };
             const openPositions = await getBybitOpenPositions(creds);
             const expectedSide = isShort ? "Sell" : "Buy";
+            const cleanBase = sig.symbol.replace(/-PERP$/, "");
             const livePos = openPositions.find(
-              (p) => p.symbol === sig.symbol && p.side === expectedSide && p.size > 0,
+              (p) =>
+                (p.symbol === sig.symbol ||
+                  p.symbol === `${cleanBase}USDT` ||
+                  p.symbol === `${cleanBase}XUSDT`) &&
+                p.side === expectedSide &&
+                p.size > 0,
             );
 
             if (livePos) {
