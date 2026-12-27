@@ -363,49 +363,63 @@ export function evaluateEquityInvestment(
   const triggered = topScore >= minScore && Math.abs(buyScore - sellScore) >= 22 && reasons.length >= 2;
 
   // =========================================================
-  // "EN LA MIRA" TARGET BUY ZONE & PROXIMITY TRACKER
-  // Always computes the nearest real macro support / EMA 200 / VAL accumulation zone below price
+  // 3 CLEAN BUCKETS FOR REAL EQUITIES:
+  // 1) BUY_NOW   ("Zona de Oportunidades") — actionable discount right now
+  // 2) ON_RADAR  ("Acciones en la Mira")   — strictly waiting for a pullback >= 2.5% to a real floor
+  // 3) SELL_ZONE ("Toma de Ganancias")     — extended near 52w highs / macro resistance
   // =========================================================
+  const isBuyNow =
+    action === "COMPRA" &&
+    (triggered ||
+      (buyScore >= 62 &&
+        (drawdownFrom52wHighPct <= -11 ||
+          range52wPercentile <= 38 ||
+          (macroSupport > 0 && price <= macroSupport * 1.035))));
+
+  const isSellZone = !isBuyNow && action === "VENTA" && sellScore >= 60;
+
+  // Find nearest structural floors STRICTLY >= 2.5% below current price for "En la Mira"
   const belowAnchors: Array<{ label: string; value: number }> = [];
-  if (macroSupport > 0 && macroSupport < price * 0.995) {
+  if (macroSupport > 0 && macroSupport <= price * 0.975) {
     belowAnchors.push({ label: `Soporte macro ($${round2(macroSupport)})`, value: macroSupport });
   }
-  if (ema200Daily !== null && ema200Daily < price * 0.995) {
+  if (ema200Daily !== null && ema200Daily <= price * 0.975) {
     belowAnchors.push({ label: `EMA 200 diaria ($${round2(ema200Daily)})`, value: ema200Daily });
   }
-  if (vp && vp.val < price * 0.995) {
+  if (vp && vp.val <= price * 0.975) {
     belowAnchors.push({ label: `VAL anual ($${round2(vp.val)})`, value: vp.val });
   }
-  if (ema50Weekly !== null && ema50Weekly < price * 0.995) {
+  if (ema50Weekly !== null && ema50Weekly <= price * 0.975) {
     belowAnchors.push({ label: `EMA 50 semanal ($${round2(ema50Weekly)})`, value: ema50Weekly });
   }
-  belowAnchors.sort((a, b) => b.value - a.value); // Closest real structural floor below current price
+  belowAnchors.sort((a, b) => b.value - a.value); // Closest structural floor below price
 
-  const bestFloor = belowAnchors[0]?.value ?? Math.max(low52w, price - dailyAtr * 2.5);
-  const targetBuyLow =
-    action === "COMPRA"
-      ? entryZoneLow
-      : round2(Math.max(low52w * 0.98, bestFloor * 0.975));
-  const targetBuyHigh =
-    action === "COMPRA"
-      ? entryZoneHigh
-      : round2(Math.max(targetBuyLow + dailyAtr * 0.5, Math.min(price * 0.985, bestFloor * 1.015)));
+  const bestFloor =
+    belowAnchors[0]?.value ?? Math.max(low52w, price - Math.max(dailyAtr * 3, price * 0.055));
 
-  const rawDistPct =
-    price > 0 && targetBuyHigh < price
-      ? Number((((targetBuyHigh - price) / price) * 100).toFixed(1))
-      : 0;
-  const distanceToTargetPct = Math.min(0, rawDistPct);
+  let targetBuyLow: number;
+  let targetBuyHigh: number;
+  let distanceToTargetPct: number;
+
+  if (isBuyNow) {
+    targetBuyLow = entryZoneLow;
+    targetBuyHigh = entryZoneHigh;
+    distanceToTargetPct = 0;
+  } else {
+    // Strictly below current price so "En la Mira" NEVER displays "Falta 0%"
+    targetBuyHigh = round2(Math.min(price * 0.975, bestFloor * 1.01));
+    targetBuyLow = round2(
+      Math.max(low52w * 0.95, Math.min(targetBuyHigh * 0.965, bestFloor * 0.975)),
+    );
+    distanceToTargetPct = Number((((targetBuyHigh - price) / price) * 100).toFixed(1));
+  }
 
   let radarStatus: EquityInvestmentEvaluation["radarStatus"] = "MONITOR";
-  if (action === "COMPRA" && (triggered || (buyScore >= 66 && price <= targetBuyHigh * 1.015))) {
+  if (isBuyNow) {
     radarStatus = "BUY_NOW";
-  } else if (action === "VENTA" && sellScore >= 68) {
+  } else if (isSellZone) {
     radarStatus = "SELL_ZONE";
-  } else if (
-    (distanceToTargetPct <= -1.2 && distanceToTargetPct >= -16.5) ||
-    (action === "COMPRA" && buyScore >= 44)
-  ) {
+  } else if (distanceToTargetPct <= -2.0 && distanceToTargetPct >= -22.0) {
     radarStatus = "ON_RADAR";
   }
 
@@ -413,16 +427,16 @@ export function evaluateEquityInvestment(
     belowAnchors
       .slice(0, 2)
       .map((a) => a.label)
-      .join(" y ") || `piso anual ($${round2(low52w)})`;
+      .join(" y ") || `soporte estimado ($${round2(bestFloor)})`;
 
   const watchReason =
     radarStatus === "BUY_NOW"
-      ? `Ya está en zona de compra ($${targetBuyLow}–$${targetBuyHigh} USD) apoyada en ${anchorSummary}.`
+      ? `Ya está en zona de oportunidad ($${targetBuyLow}–$${targetBuyHigh} USD).`
       : radarStatus === "ON_RADAR"
-        ? `En la mira: esperando retroceso de ${distanceToTargetPct}% hacia $${targetBuyLow}–$${targetBuyHigh} USD (${anchorSummary}).`
+        ? `Esperando corrección de ${distanceToTargetPct}% hacia $${targetBuyLow}–$${targetBuyHigh} USD (${anchorSummary}).`
         : radarStatus === "SELL_ZONE"
-          ? `Extendida cerca de resistencia macro ($${round2(macroResistance)}); esperar corrección antes de comprar.`
-          : `Esperando corrección mayor (${distanceToTargetPct}%) hacia ${anchorSummary}.`;
+          ? `Extendida cerca de resistencia macro ($${round2(macroResistance)}); zona ideal para asegurar ganancias.`
+          : `Lejos de soporte (${distanceToTargetPct}%); esperando retroceso hacia ${anchorSummary}.`;
 
   return {
     symbol,

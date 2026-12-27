@@ -1,4 +1,4 @@
-import { NextResponse } from "next/server";
+import { NextRequest, NextResponse } from "next/server";
 import { ensureSqliteWal, prisma } from "@/lib/db";
 import { isDemoMode } from "@/lib/demo";
 import { calculateCedearPriceArs } from "@/lib/market/cedears";
@@ -30,8 +30,13 @@ let cachedEquitiesMacro: {
 
 const MACRO_CACHE_TTL_MS = 5 * 60_000;
 
-export async function GET() {
-  if (cachedEquitiesMacro && Date.now() - cachedEquitiesMacro.fetchedAt < MACRO_CACHE_TTL_MS) {
+export async function GET(req: NextRequest) {
+  const forceRefresh = req.nextUrl.searchParams.get("refresh") === "1";
+  if (
+    !forceRefresh &&
+    cachedEquitiesMacro &&
+    Date.now() - cachedEquitiesMacro.fetchedAt < MACRO_CACHE_TTL_MS
+  ) {
     return NextResponse.json(
       {
         cclRate: cachedEquitiesMacro.cclRate,
