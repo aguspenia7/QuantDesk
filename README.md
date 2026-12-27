@@ -45,30 +45,27 @@ Aplicación web full-stack de análisis financiero en tiempo real diseñada con 
 
 ## Funcionalidades Principales
 
-### 1. Mercados en Vivo (100% fuentes gratuitas)
-- **Crypto (Binance):** streaming WebSocket multi-par tick a tick con reconexión exponencial automática y velas históricas en `1m`, `5m`, `15m`, `1h`, `4h` y `1d`. Posibilidad de agregar cualquier par `*USDT` validado en vivo.
-- **Acciones USA (Yahoo Finance):** cotizaciones con caché TTL, failover entre nodos y agregación determinística de velas `1h → 4h`.
-- **CEDEARs Argentina:** valuación sintética en ARS en vivo combinando el subyacente de EE. UU., el **Dólar CCL** desde [DolarAPI](https://dolarapi.com) y una tabla editable de ratios BYMA en SQLite. Incluye alternador **USD Subyacente / Pesos (ARS)** directamente en el gráfico.
+### 1. Mercados en Vivo (119 Activos · 100% fuentes gratuitas)
+- **Futuros Perpetuos Crypto & Acciones (Bybit):** 6 pares Crypto + **43 Futuros Perpetuos de Acciones** (`NVDA-PERP`, `TSLA-PERP`, `MU-PERP`, `MRNA-PERP`, `NBIS-PERP`, `IREN-PERP`, `ASTS-PERP`, `RKLB-PERP`, `SNDK-PERP`, `SPY-PERP`, etc.) con streaming en vivo y velas en `1m`, `5m`, `15m`, `1h`, `4h` y `1d`.
+- **Acciones Reales USA & CEDEARs Argentina:** 43 Acciones USA + 27 CEDEARs con valuación sintética en ARS combinando el subyacente de EE. UU. y el **Dólar CCL** en vivo ([DolarAPI](https://dolarapi.com)). Incluye **switcher instantáneo en el gráfico** para pasar en 1 clic entre **Acción Real ↔ Futuro Perpetuo Bybit ↔ CEDEAR**, **⭐ Favoritos** y **buscador rápido `Ctrl + K`**.
 
 ### 2. Gráficos TradingView + Motor Cuantitativo & Smart Money (SMC)
-- Implementado en TypeScript puro y cubierto con **tests unitarios en Vitest** (`src/lib/quant/`):
+- Implementado en TypeScript puro y cubierto con **19 tests unitarios en Vitest** (`src/lib/quant/` y `src/lib/news/`):
   - **Tendencia:** `EMA 50`, `EMA 200` y `WMA 200`
-  - **Smart Money Concepts (`smc.ts`):** detección automática de **BOS** (*Break of Structure*), **CHoCH** (*Change of Character*), **FVG** (*Fair Value Gaps*), **IFVG** (*Inversion Fair Value Gaps*), **Liquidity Sweeps** y patrones institucionales de vela (Envolvente, Pin Bar/Martillo, Shooting Star, Morning/Evening Star)
+  - **Smart Money Concepts (`smc.ts`):** detección y visualización en vivo de zonas **FVG** (*Fair Value Gaps*), **IFVG** (*Inversion Fair Value Gaps*), **BOS** (*Break of Structure*), **CHoCH** (*Change of Character*), **Liquidity Sweeps** y patrones institucionales de vela
   - **Momentum y Fuerza:** **RSI (14)** de Wilder en subpanel sincronizado, **MACD (12, 26, 9)**, **ADX (14)** y volumen relativo institucional
   - **Volume Profile (VPVR):** histograma horizontal translúcido alineado al precio, **POC** (*Point of Control*), **VAH** / **VAL** (70% Value Area) y nodos HVN/LVN
-  - **Soportes y Resistencias automáticos:** pivotes fractales + clustering adaptativo a la volatilidad (**ATR 14**)
-- Renderizado con **TradingView Lightweight Charts v5** multipanel con adaptación en vivo al tema visual (**Grafito / Arena / Salvia**), flechas marcadoras sobre las velas donde saltaron señales y proyección directa de **Entrada, Take Profit y Stop Loss**.
+  - **Calendario Earnings & Macro (FED/CPI):** avisos automáticos en el gráfico antes de balances trimestrales o eventos críticos de la Reserva Federal.
+- Renderizado con **TradingView Lightweight Charts v5** multipanel con adaptación en vivo al tema visual (**Grafito / Arena / Salvia**) y **diseño mobile responsive**.
 
-### 3. Motor de Señales de Alta Probabilidad (≥ 82/100) & Tasa de Aciertos
-- Sistema de puntuación **0 a 100** evaluado sobre **velas cerradas** (evita señales falsas intravela) combinando **6 pilares independientes** con filtros duros anti-sobreextensión, anti-chop (`ADX < 15`) y anti-contratendencia sin reversión SMC confirmada.
-- **Stop Loss estructural** protegido detrás de swings/soportes con respiro ATR y **Take Profit realista** ajustado a la liquidez cercana para maximizar la tasa de aciertos.
-- **Exclusividad direccional** por `(activo, temporalidad)` para impedir señales opuestas simultáneas.
-- **Worker automático en segundo plano** (`src/instrumentation.ts`): escanea mercados periódicamente y monitorea todas las señales `ACTIVE` contra su `TP` y `SL` para calcular automáticamente el **Win Rate global**, **Profit Factor** y desempeño por mercado.
+### 3. Dos Motores Separados + Simulador de Backtesting Walk-Forward (`/backtest`)
+- **Futuros Perpetuos (Crypto & Acciones):** motor táctico SMC (`≥ 82/100`) con **filtro anti-contradicción con líder (`BTCUSDT` / `SPY-PERP`)**, **invalidación automática en cierre de vela** y **auto-cierre `reduceOnly` en Bybit** si seguiste una señal que luego se invalida.
+- **Acciones Reales & CEDEARs:** motor Macro Diario/Semanal (`equity-investment.ts`) que evalúa valuación en rango de **52 semanas**, grandes soportes/resistencias macro y propone **rangos concretos de compra/venta** en USD y ARS con tesis redactada en español.
+- **Simulador de Backtesting (`/backtest`):** evalúa el motor SMC barra por barra sobre historia real sin *look-ahead bias*, generando **Curva de Capital (Equity Curve)**, Win Rate, Profit Factor, Max Drawdown y detalle de operaciones.
 
-### 4. Ejecución Selectiva 1-Clic & Seguimiento en Vivo en Bybit (API V5)
+### 4. Ejecución Selectiva 1-Clic, Seguimiento Bybit, Calculadora de Riesgo & Alertas de Precio (`/trades`)
 - Integración firmada con **HMAC-SHA256** (`src/lib/bybit/client.ts`) compatible con **Mainnet** y **Testnet (Demo)**.
-- El usuario elige manualmente **solo la alerta que desea seguir**, selecciona entre presets rápidos de margen y apalancamiento (ej. `x25 · $0.30 USD`, `x10 · $1.00 USD`, etc. o personalizado), visualiza ganancia/riesgo estimado y validación contra mínimos del contrato, y abre la orden Market con **TP y SL adjuntos**.
-- **Apartado «Mis Operaciones» (`/trades`):** muestra en vivo saldo USDT disponible para operar, margen bloqueado en posiciones abiertas, **PyG no realizada en conjunto e individual calculada estrictamente desde tu precio real de entrada**, barra de progreso `SL → TP`, historial de alertas seguidas, cierres realizados y botón de cierre a mercado en 1 clic.
+- **Apartado «Mis Operaciones» (`/trades`):** saldo USDT disponible, margen bloqueado en posiciones abiertas, **PyG no realizada conjunta e individual desde tu entrada real**, **Curva de Rendimiento Personal acumulada**, **Calculadora de Position Sizing / Riesgo** (para Acciones/CEDEARs y Futuros), cierre 1-clic y gestor de **Alertas de Precio Personalizadas** (PC + Telegram).
 
 ### 5. Tracker de Mega-Ballenas Institucionales (≥ USD 10.000.000)
 - **Fondos Institucionales (SEC EDGAR Form 13F-HR XML):** compara trimestres oficiales de **Cathie Wood (ARK Invest)**, **Warren Buffett (Berkshire Hathaway)**, **Michael Burry (Scion)**, **Bill Ackman (Pershing Square)**, **Stanley Druckenmiller (Duquesne)** y **Peter Thiel (Thiel Macro)** para detectar incorporaciones, salidas totales, aumentos/reducciones y **opciones CALL / PUT** de al menos **USD 10M**.

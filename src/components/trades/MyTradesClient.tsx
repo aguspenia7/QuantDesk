@@ -8,6 +8,7 @@ import {
   ArrowDownRight,
   ArrowUpRight,
   BarChart3,
+  Bell,
   CheckCircle2,
   Clock,
   History,
@@ -15,12 +16,14 @@ import {
   Loader2,
   RefreshCw,
   ShieldAlert,
+  Trash2,
   TrendingDown,
   TrendingUp,
   Wallet,
   XCircle,
   Zap,
 } from "lucide-react";
+import { RiskCalculatorCard } from "@/components/trades/RiskCalculatorCard";
 import { formatPrice, formatTimeAgo } from "@/lib/format";
 
 interface LiveAccountSummary {
@@ -144,6 +147,37 @@ export function MyTradesClient() {
   const [confirmCloseKey, setConfirmCloseKey] = useState<string | null>(null);
   const [banner, setBanner] = useState<{ ok: boolean; text: string } | null>(null);
   const [historyTab, setHistoryTab] = useState<"FOLLOWED" | "CLOSED">("FOLLOWED");
+  const [priceAlerts, setPriceAlerts] = useState<
+    Array<{
+      id: string;
+      symbol: string;
+      displayName: string;
+      direction: "ABOVE" | "BELOW";
+      targetPrice: number;
+      currency: "USDT" | "USD" | "ARS";
+      note: string | null;
+      status: string;
+      triggeredPrice: number | null;
+      createdAt: string;
+    }>
+  >([]);
+
+  const fetchPriceAlerts = useCallback(async () => {
+    try {
+      const res = await fetch("/api/price-alerts", { cache: "no-store" });
+      if (res.ok) {
+        const j = await res.json();
+        setPriceAlerts(j.alerts ?? []);
+      }
+    } catch {
+      // Non-fatal
+    }
+  }, []);
+
+  const handleDeletePriceAlert = async (id: string) => {
+    await fetch(`/api/price-alerts/${id}`, { method: "DELETE" });
+    await fetchPriceAlerts();
+  };
 
   const fetchPortfolio = useCallback(async (silent = false) => {
     if (!silent) setRefreshing(true);
@@ -161,11 +195,12 @@ export function MyTradesClient() {
 
   useEffect(() => {
     void fetchPortfolio(false);
+    void fetchPriceAlerts();
     const interval = setInterval(() => {
       void fetchPortfolio(true);
     }, 8_000);
     return () => clearInterval(interval);
-  }, [fetchPortfolio]);
+  }, [fetchPortfolio, fetchPriceAlerts]);
 
   const handleClosePosition = async (pos: LivePosition) => {
     setClosingKey(pos.key);
@@ -201,7 +236,16 @@ export function MyTradesClient() {
     const totalPnl = rows.reduce((acc, r) => acc + r.closedPnl, 0);
     const wins = rows.filter((r) => r.closedPnl > 0).length;
     const losses = rows.filter((r) => r.closedPnl < 0).length;
-    return { totalPnl, wins, losses, total: rows.length };
+
+    // Build chronological cumulative PnL curve for sparkline
+    const chrono = [...rows].sort((a, b) => a.updatedTime - b.updatedTime);
+    let cum = 0;
+    const curve = [0];
+    for (const r of chrono) {
+      cum += r.closedPnl;
+      curve.push(Number(cum.toFixed(4)));
+    }
+    return { totalPnl, wins, losses, total: rows.length, curve };
   }, [data?.closedPnl]);
 
   if (loading && !data) {
@@ -916,6 +960,153 @@ export function MyTradesClient() {
                 </tbody>
               </table>
             )}
+          </div>
+        )}
+      </section>
+
+      {/* Personal Cumulative PnL Curve (from real Bybit closed trades) */}
+      {closedStats.curve.length >= 3 && (
+        <section className="surface-card rounded-2xl p-5">
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 className="text-sm font-bold text-main">
+                Curva de Rendimiento Personal (PnL Acumulado Bybit)
+              </h2>
+              <p className="text-[11px] text-muted">
+                Evolución acumulada de tus últimos {closedStats.total} cierres reales ({closedStats.wins} ganadas / {closedStats.losses} perdidas).
+              </p>
+            </div>
+            <span
+              className={`rounded-full px-3 py-1 font-mono text-xs font-bold ${
+                closedStats.totalPnl >= 0
+                  ? "bg-emerald-500/15 text-emerald-400"
+                  : "bg-rose-500/15 text-rose-400"
+              }`}
+            >
+              Acumulado: {formatUsdSigned(closedStats.totalPnl)} USD
+            </span>
+          </div>
+
+          {(() => {
+            const pts = closedStats.curve;
+            const minV = Math.min(...pts, 0);
+            const maxV = Math.max(...pts, 0);
+            const span = Math.max(maxV - minV, 0.01);
+            const W = 720;
+            const H = 120;
+            const pad = 10;
+            const toX = (i: number) =>
+              pad + (i / Math.max(1, pts.length - 1)) * (W - pad * 2);
+            const toY = (v: number) =>
+              H - pad - ((v - minV) / span) * (H - pad * 2);
+            const zeroY = toY(0);
+            const pathD = pts
+              .map((v, i) => `${i === 0 ? "M" : "L"} ${toX(i).toFixed(1)} ${toY(v).toFixed(1)}`)
+              .join(" ");
+            const strokeColor = closedStats.totalPnl >= 0 ? "#10B981" : "#F43F5E";
+            return (
+              <div className="surface-subtle overflow-hidden rounded-xl p-2">
+                <svg viewBox={`0 0 ${W} ${H}`} className="h-28 w-full">
+                  <line
+                    x1={pad}
+                    y1={zeroY}
+                    x2={W - pad}
+                    y2={zeroY}
+                    stroke="rgba(148,163,184,0.3)"
+                    strokeDasharray="4 4"
+                    strokeWidth="1"
+                  />
+                  <path
+                    d={pathD}
+                    fill="none"
+                    stroke={strokeColor}
+                    strokeWidth="2.5"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  />
+                </svg>
+              </div>
+            );
+          })()}
+        </section>
+      )}
+
+      {/* Position Sizing & Risk Management Calculator */}
+      <RiskCalculatorCard />
+
+      {/* Custom User Price Alerts Manager */}
+      <section className="surface-card rounded-2xl p-5">
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <Bell className="h-4 w-4 text-amber-400" />
+            <div>
+              <h2 className="text-sm font-bold text-main">
+                Mis Alertas de Precio Personalizadas ({priceAlerts.length})
+              </h2>
+              <p className="text-[11px] text-muted">
+                Creá alertas desde cualquier gráfico o desde las tarjetas de Acciones Reales; te avisamos por PC y Telegram al instante.
+              </p>
+            </div>
+          </div>
+          <Link
+            href="/markets"
+            className="surface-subtle rounded-full px-3 py-1 text-xs font-semibold text-amber-400 hover:underline"
+          >
+            + Crear desde Gráficos
+          </Link>
+        </div>
+
+        {priceAlerts.length === 0 ? (
+          <div className="surface-subtle rounded-xl px-4 py-6 text-center text-xs text-muted">
+            Todavía no creaste alertas de precio personalizadas. Hacé clic en <b>🔔 Alerta</b> en cualquier gráfico o en <b>🔔 Avisarme</b> en el módulo de Acciones Reales.
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 gap-2.5 md:grid-cols-2">
+            {priceAlerts.map((pa) => (
+              <div
+                key={pa.id}
+                className="surface-subtle flex items-center justify-between gap-3 rounded-xl px-4 py-3 text-xs"
+              >
+                <div className="min-w-0">
+                  <div className="flex items-center gap-2">
+                    <Link
+                      href={`/markets?symbol=${encodeURIComponent(pa.symbol)}`}
+                      className="font-mono font-bold text-main hover:text-amber-400"
+                    >
+                      {pa.symbol}
+                    </Link>
+                    <span
+                      className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                        pa.direction === "BELOW"
+                          ? "bg-emerald-500/15 text-emerald-400"
+                          : "bg-amber-500/15 text-amber-400"
+                      }`}
+                    >
+                      {pa.direction === "BELOW" ? "↓ Si baja a" : "↑ Si sube a"}{" "}
+                      {formatPrice(pa.targetPrice, pa.currency)}
+                    </span>
+                    <span
+                      className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                        pa.status === "TRIGGERED"
+                          ? "bg-emerald-500/20 text-emerald-400"
+                          : "bg-amber-500/15 text-amber-400"
+                      }`}
+                    >
+                      {pa.status === "TRIGGERED" ? "ALCANZADA" : "ACTIVA"}
+                    </span>
+                  </div>
+                  {pa.note && <p className="mt-1 truncate text-[11px] text-muted">{pa.note}</p>}
+                </div>
+                <button
+                  type="button"
+                  onClick={() => void handleDeletePriceAlert(pa.id)}
+                  className="rounded-lg p-1.5 text-muted hover:text-rose-400"
+                  title="Eliminar alerta"
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                </button>
+              </div>
+            ))}
           </div>
         )}
       </section>

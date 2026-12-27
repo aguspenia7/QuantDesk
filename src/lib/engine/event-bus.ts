@@ -47,11 +47,24 @@ export interface NewsEventPayload {
   publishedAt: string;
 }
 
+export interface PriceAlertEventPayload {
+  id: string;
+  symbol: string;
+  displayName: string;
+  direction: "ABOVE" | "BELOW";
+  targetPrice: number;
+  triggeredPrice: number;
+  currency: string;
+  note: string | null;
+  triggeredAt: string;
+}
+
 export type TerminalEvent =
   | { kind: "signal_created"; data: SignalEventPayload }
   | { kind: "signal_closed"; data: SignalEventPayload }
   | { kind: "whale_alert"; data: WhaleEventPayload }
   | { kind: "news_alert"; data: NewsEventPayload }
+  | { kind: "price_alert"; data: PriceAlertEventPayload }
   | { kind: "engine_status"; data: { lastScanAt?: string; lastTrackAt?: string; createdCount?: number; closedCount?: number } };
 
 const globalBus = globalThis as unknown as {

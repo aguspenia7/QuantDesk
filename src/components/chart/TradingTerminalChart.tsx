@@ -27,6 +27,7 @@ export interface ChartVisibility {
   wma200: boolean;
   levels: boolean;
   volumeProfile: boolean;
+  smcZones: boolean;
   signalLevels: boolean;
   rsi14: boolean;
 }
@@ -148,6 +149,14 @@ export function TradingTerminalChart({
       buyPct: number;
       isPoc: boolean;
       inValueArea: boolean;
+    }>
+  >([]);
+  const [smcBoxes, setSmcBoxes] = useState<
+    Array<{
+      top: number;
+      height: number;
+      kind: "FVG_BULL" | "FVG_BEAR" | "IFVG_BULL" | "IFVG_BEAR";
+      label: string;
     }>
   >([]);
 
@@ -574,15 +583,62 @@ export function TradingTerminalChart({
       setVpBars(computed);
     };
 
-    const rafId = requestAnimationFrame(syncVpOverlay);
-    chart.timeScale().subscribeVisibleLogicalRangeChange(syncVpOverlay);
+    const syncSmcZones = () => {
+      if (!visibility.smcZones || !analysis.smc) {
+        setSmcBoxes([]);
+        return;
+      }
+      const zones: Array<{
+        top: number;
+        height: number;
+        kind: "FVG_BULL" | "FVG_BEAR" | "IFVG_BULL" | "IFVG_BEAR";
+        label: string;
+      }> = [];
+
+      const pushZone = (
+        low: number,
+        high: number,
+        kind: "FVG_BULL" | "FVG_BEAR" | "IFVG_BULL" | "IFVG_BEAR",
+        label: string,
+      ) => {
+        const yTop = candleSeries.priceToCoordinate(high);
+        const yBot = candleSeries.priceToCoordinate(low);
+        if (yTop === null || yBot === null) return;
+        const top = Math.min(yTop, yBot);
+        const h = Math.max(6, Math.abs(yBot - yTop));
+        if (top + h < 6 || top > mainPaneMaxHeight) return;
+        zones.push({ top, height: h, kind, label });
+      };
+
+      for (const f of analysis.smc.activeBullishFvgs.slice(-2)) {
+        pushZone(f.low, f.high, "FVG_BULL", "FVG Alcista");
+      }
+      for (const f of analysis.smc.activeBearishFvgs.slice(-2)) {
+        pushZone(f.low, f.high, "FVG_BEAR", "FVG Bajista");
+      }
+      for (const f of analysis.smc.activeBullishIfvgs.slice(-1)) {
+        pushZone(f.low, f.high, "IFVG_BULL", "IFVG Alcista");
+      }
+      for (const f of analysis.smc.activeBearishIfvgs.slice(-1)) {
+        pushZone(f.low, f.high, "IFVG_BEAR", "IFVG Bajista");
+      }
+      setSmcBoxes(zones);
+    };
+
+    const syncOverlays = () => {
+      syncVpOverlay();
+      syncSmcZones();
+    };
+
+    const rafId = requestAnimationFrame(syncOverlays);
+    chart.timeScale().subscribeVisibleLogicalRangeChange(syncOverlays);
 
     const observer = new ResizeObserver((entries) => {
       for (const entry of entries) {
         const w = Math.floor(entry.contentRect.width);
         if (w > 0) {
           chart.applyOptions({ width: w });
-          syncVpOverlay();
+          syncOverlays();
         }
       }
     });
@@ -609,6 +665,7 @@ export function TradingTerminalChart({
     visibility.wma200,
     visibility.levels,
     visibility.volumeProfile,
+    visibility.smcZones,
     visibility.signalLevels,
     visibility.rsi14,
     activeSignal,
@@ -760,8 +817,50 @@ export function TradingTerminalChart({
         </div>
       </div>
 
-      {/* Chart Canvas + Left-Aligned Volume Profile Histogram */}
+      {/* Chart Canvas + Left-Aligned Volume Profile + SMC FVG/IFVG Zones */}
       <div className="relative w-full">
+        {visibility.smcZones && smcBoxes.length > 0 && (
+          <div
+            className="pointer-events-none absolute inset-x-0 top-0 z-[4] overflow-hidden pr-[72px]"
+            style={{ height: "372px" }}
+          >
+            {smcBoxes.map((box, idx) => {
+              const isBull = box.kind === "FVG_BULL" || box.kind === "IFVG_BULL";
+              const isIfvg = box.kind === "IFVG_BULL" || box.kind === "IFVG_BEAR";
+              return (
+                <div
+                  key={idx}
+                  className="absolute left-[112px] right-[74px] flex items-center justify-end pr-2"
+                  style={{
+                    top: `${box.top}px`,
+                    height: `${box.height}px`,
+                    backgroundColor: isIfvg
+                      ? "rgba(245, 158, 11, 0.13)"
+                      : isBull
+                        ? "rgba(16, 185, 129, 0.11)"
+                        : "rgba(244, 63, 94, 0.11)",
+                    borderTop: `1px dashed ${
+                      isIfvg ? "rgba(245, 158, 11, 0.45)" : isBull ? "rgba(16, 185, 129, 0.4)" : "rgba(244, 63, 94, 0.4)"
+                    }`,
+                    borderBottom: `1px dashed ${
+                      isIfvg ? "rgba(245, 158, 11, 0.45)" : isBull ? "rgba(16, 185, 129, 0.4)" : "rgba(244, 63, 94, 0.4)"
+                    }`,
+                  }}
+                >
+                  <span
+                    className="rounded px-1.5 py-0.5 font-mono text-[9px] font-bold"
+                    style={{
+                      color: isIfvg ? "#F59E0B" : isBull ? "#10B981" : "#F43F5E",
+                    }}
+                  >
+                    {box.label}
+                  </span>
+                </div>
+              );
+            })}
+          </div>
+        )}
+
         {visibility.volumeProfile && vpBars.length > 0 && (
           <div
             className="pointer-events-none absolute left-0 top-0 z-[5] w-[104px] overflow-hidden"

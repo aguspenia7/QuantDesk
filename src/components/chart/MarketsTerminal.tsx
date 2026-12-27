@@ -1,19 +1,24 @@
 "use client";
 
 import React, { useCallback, useEffect, useMemo, useState } from "react";
+import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import {
   Activity,
   ArrowDownRight,
   ArrowUpRight,
   Bell,
+  BellPlus,
+  CalendarClock,
   CheckCircle2,
   Eye,
+  FlaskConical,
   Layers,
   Loader2,
   Plus,
   RefreshCw,
   Search,
+  Star,
   TrendingDown,
   TrendingUp,
   XCircle,
@@ -21,6 +26,7 @@ import {
 } from "lucide-react";
 import { BybitFollowModal, FollowableSignal } from "@/components/bybit/BybitFollowModal";
 import { AddAssetModal } from "@/components/markets/AddAssetModal";
+import { PriceAlertDraft, PriceAlertModal } from "@/components/markets/PriceAlertModal";
 import { useMarketData } from "@/components/providers/MarketDataProvider";
 import { useNotifications } from "@/components/providers/NotificationProvider";
 import { formatPercent, formatPrice, formatTimeAgo } from "@/lib/format";
@@ -81,17 +87,53 @@ export function MarketsTerminal() {
   const [timeframe, setTimeframe] = useState<Timeframe>(initialTf);
   const [cedearMode, setCedearMode] = useState<"usd" | "ars">("usd");
   const [marketFilter, setMarketFilter] = useState<"ALL" | MarketType>("ALL");
+  const [onlyFavorites, setOnlyFavorites] = useState(false);
+  const [favorites, setFavorites] = useState<string[]>([]);
   const [search, setSearch] = useState("");
   const [modalOpen, setModalOpen] = useState(false);
+  const [priceAlertDraft, setPriceAlertDraft] = useState<PriceAlertDraft | null>(null);
+  const [calendarInfo, setCalendarInfo] = useState<{
+    earningsLabel: string | null;
+    earningsImminent: boolean;
+    nextMacroTitle: string | null;
+    nextMacroDays: number | null;
+  } | null>(null);
 
   const [visibility, setVisibility] = useState<ChartVisibility>({
     ema200: true,
     wma200: true,
     levels: true,
     volumeProfile: true,
+    smcZones: true,
     signalLevels: true,
     rsi14: true,
   });
+
+  // Load persisted Watchlist favorites from localStorage
+  useEffect(() => {
+    try {
+      const saved = localStorage.getItem("quantdesk_favorites_v1");
+      if (saved) {
+        const arr = JSON.parse(saved) as string[];
+        if (Array.isArray(arr)) setFavorites(arr);
+      }
+    } catch {
+      // Ignore storage errors
+    }
+  }, []);
+
+  const toggleFavorite = (sym: string, e: React.MouseEvent) => {
+    e.stopPropagation();
+    setFavorites((prev) => {
+      const next = prev.includes(sym) ? prev.filter((s) => s !== sym) : [sym, ...prev];
+      try {
+        localStorage.setItem("quantdesk_favorites_v1", JSON.stringify(next));
+      } catch {
+        // Ignore
+      }
+      return next;
+    });
+  };
 
   const [chartData, setChartData] = useState<MarketCandlesPayload | null>(null);
   const [assetSignals, setAssetSignals] = useState<AssetSignalRecord[]>([]);
@@ -186,6 +228,30 @@ export function MarketsTerminal() {
     void fetchAssetSignals();
   }, [fetchAssetSignals, lastEventSeq]);
 
+  // Fetch Earnings & upcoming US Macro Calendar (FED/CPI) for the active symbol
+  useEffect(() => {
+    if (!selectedSymbol) return;
+    let cancelled = false;
+    fetch(`/api/market/calendar?symbol=${encodeURIComponent(selectedSymbol)}`, {
+      cache: "no-store",
+    })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        if (cancelled || !d) return;
+        const firstMacro = d.macroEvents?.[0] ?? null;
+        setCalendarInfo({
+          earningsLabel: d.earnings?.label ?? null,
+          earningsImminent: Boolean(d.earnings?.isImminent),
+          nextMacroTitle: firstMacro ? `${firstMacro.title} (${firstMacro.date})` : null,
+          nextMacroDays: firstMacro ? firstMacro.daysUntil : null,
+        });
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [selectedSymbol]);
+
   const highlightedSignal = useMemo<AssetSignalRecord | null>(() => {
     if (selectedSignalId) {
       const picked = assetSignals.find((s) => s.id === selectedSignalId);
@@ -240,7 +306,9 @@ export function MarketsTerminal() {
 
   const filteredWatchlist = useMemo(() => {
     const q = search.trim().toLowerCase();
-    return assets.filter((a) => {
+    const favSet = new Set(favorites);
+    const list = assets.filter((a) => {
+      if (onlyFavorites && !favSet.has(a.symbol)) return false;
       if (marketFilter !== "ALL" && a.market !== marketFilter) return false;
       if (!q) return true;
       return (
@@ -249,7 +317,9 @@ export function MarketsTerminal() {
         (a.baseSymbol?.toLowerCase().includes(q) ?? false)
       );
     });
-  }, [assets, marketFilter, search]);
+    // Sort starred favorites to the very top
+    return list.sort((a, b) => Number(favSet.has(b.symbol)) - Number(favSet.has(a.symbol)));
+  }, [assets, marketFilter, search, favorites, onlyFavorites]);
 
   const handleSelectAsset = (symbol: string, nextTf?: Timeframe) => {
     const tfToUse = nextTf ?? timeframe;
@@ -307,18 +377,33 @@ export function MarketsTerminal() {
       {/* Left Panel: Minimalist Watchlist */}
       <aside className="surface-card flex max-h-[850px] flex-col overflow-hidden rounded-2xl">
         <div className="border-b border-theme p-3.5">
-          <div className="mb-3 flex items-center justify-between">
+          <div className="mb-3 flex items-center justify-between gap-2">
             <div>
               <h2 className="text-sm font-bold text-main">Watchlist</h2>
               <p className="text-[11px] text-muted">{filteredWatchlist.length} activos</p>
             </div>
-            <button
-              onClick={() => setModalOpen(true)}
-              className="btn-primary flex items-center gap-1 rounded-full px-3 py-1 text-xs font-semibold transition"
-            >
-              <Plus className="h-3.5 w-3.5" />
-              Sumar
-            </button>
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => setOnlyFavorites((v) => !v)}
+                className={`flex items-center gap-1 rounded-full border px-2.5 py-1 text-[11px] font-semibold transition ${
+                  onlyFavorites
+                    ? "border-amber-400/50 bg-amber-400/15 text-amber-400"
+                    : "surface-subtle text-muted hover:text-main"
+                }`}
+                title="Filtrar solo mis favoritos"
+              >
+                <Star className={`h-3 w-3 ${onlyFavorites ? "fill-amber-400 text-amber-400" : ""}`} />
+                {favorites.length}
+              </button>
+              <button
+                onClick={() => setModalOpen(true)}
+                className="btn-primary flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-semibold transition"
+              >
+                <Plus className="h-3.5 w-3.5" />
+                Sumar
+              </button>
+            </div>
           </div>
 
           <div className="relative mb-2.5">
@@ -380,6 +465,26 @@ export function MarketsTerminal() {
               >
                 <div className="min-w-0 pr-2">
                   <div className="flex items-center gap-1.5">
+                    <span
+                      role="button"
+                      tabIndex={0}
+                      onClick={(e) => toggleFavorite(item.symbol, e)}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter" || e.key === " ") {
+                          toggleFavorite(item.symbol, e as unknown as React.MouseEvent);
+                        }
+                      }}
+                      className="shrink-0 text-muted hover:text-amber-400"
+                      title={favorites.includes(item.symbol) ? "Quitar de favoritos" : "Fijar en favoritos"}
+                    >
+                      <Star
+                        className={`h-3 w-3 ${
+                          favorites.includes(item.symbol)
+                            ? "fill-amber-400 text-amber-400"
+                            : "opacity-40 hover:opacity-100"
+                        }`}
+                      />
+                    </span>
                     <span className="text-xs font-bold text-main">
                       {item.market === "CEDEAR"
                         ? item.symbol.replace(".CEDEAR", "")
@@ -584,6 +689,37 @@ export function MarketsTerminal() {
                 </div>
               )}
 
+              {activeAsset && activeAsset.price !== null && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    setPriceAlertDraft({
+                      symbol: activeAsset.symbol,
+                      market: activeAsset.market,
+                      displayName: activeAsset.displayName,
+                      currentPrice: activeAsset.price!,
+                      currency: activeAsset.currency,
+                    })
+                  }
+                  className="surface-subtle flex items-center gap-1 rounded-full px-3 py-1.5 text-xs font-semibold text-amber-400 transition hover:border-amber-500/40"
+                  title="Crear alerta cuando el precio alcance un nivel objetivo"
+                >
+                  <BellPlus className="h-3.5 w-3.5" />
+                  <span className="hidden sm:inline">Alerta</span>
+                </button>
+              )}
+
+              <Link
+                href={`/backtest?symbol=${encodeURIComponent(selectedSymbol)}&timeframe=${encodeURIComponent(
+                  timeframe === "1m" || timeframe === "5m" ? "15m" : timeframe,
+                )}`}
+                className="surface-subtle flex items-center gap-1 rounded-full px-3 py-1.5 text-xs font-semibold text-violet-300 transition hover:border-violet-500/40"
+                title="Simular estrategia SMC históricamente en este activo"
+              >
+                <FlaskConical className="h-3.5 w-3.5" />
+                <span className="hidden sm:inline">Backtest</span>
+              </Link>
+
               <button
                 onClick={() => {
                   void fetchChartData();
@@ -599,6 +735,31 @@ export function MarketsTerminal() {
               </button>
             </div>
           </div>
+
+          {/* Earnings & Upcoming US Macro Calendar Banner (FED/CPI protection) */}
+          {calendarInfo && (calendarInfo.earningsLabel || (calendarInfo.nextMacroTitle && (calendarInfo.nextMacroDays ?? 99) <= 10)) && (
+            <div className="mt-3 flex flex-wrap items-center gap-2 text-[11px]">
+              {calendarInfo.earningsLabel && (
+                <span
+                  className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 font-semibold ${
+                    calendarInfo.earningsImminent
+                      ? "border-rose-500/40 bg-rose-500/10 text-rose-400"
+                      : "border-amber-500/35 bg-amber-500/10 text-amber-400"
+                  }`}
+                >
+                  <CalendarClock className="h-3.5 w-3.5" />
+                  {calendarInfo.earningsImminent ? "⚠️ " : ""}
+                  {calendarInfo.earningsLabel}
+                </span>
+              )}
+              {calendarInfo.nextMacroTitle && (calendarInfo.nextMacroDays ?? 99) <= 10 && (
+                <span className="surface-subtle inline-flex items-center gap-1.5 rounded-full px-3 py-1 font-medium text-body">
+                  <CalendarClock className="h-3.5 w-3.5 text-amber-400" />
+                  Próximo Macro: <b>{calendarInfo.nextMacroTitle}</b> (en {calendarInfo.nextMacroDays}d)
+                </span>
+              )}
+            </div>
+          )}
 
           {/* Timeframes + Compact Indicator Toggles */}
           <div className="flex flex-wrap items-center justify-between gap-3 py-3.5">
@@ -636,6 +797,7 @@ export function MarketsTerminal() {
                   { key: "wma200", label: "WMA 200", dot: "bg-purple-500" },
                   { key: "levels", label: "S/R", dot: "bg-emerald-500" },
                   { key: "volumeProfile", label: "Volume Profile", dot: "bg-orange-500" },
+                  { key: "smcZones", label: "SMC (FVG)", dot: "bg-violet-500" },
                   { key: "signalLevels", label: "TP/SL", dot: "bg-amber-400" },
                   { key: "rsi14", label: "RSI", dot: "bg-teal-500" },
                 ] as const
@@ -1131,6 +1293,11 @@ export function MarketsTerminal() {
       <BybitFollowModal
         signal={followSignal}
         onClose={() => setFollowSignal(null)}
+      />
+
+      <PriceAlertModal
+        draft={priceAlertDraft}
+        onClose={() => setPriceAlertDraft(null)}
       />
     </div>
   );

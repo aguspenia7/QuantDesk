@@ -12,11 +12,14 @@ import {
   ChevronLeft,
   ChevronRight,
   DollarSign,
+  FlaskConical,
   Landmark,
   LayoutDashboard,
+  Menu,
   Newspaper,
   Radio,
   RefreshCw,
+  Search,
   Settings,
   Sparkles,
   TrendingDown,
@@ -25,6 +28,7 @@ import {
   X,
   XCircle,
 } from "lucide-react";
+import { CommandPalette } from "@/components/layout/CommandPalette";
 import { useMarketData } from "@/components/providers/MarketDataProvider";
 import { useNotifications } from "@/components/providers/NotificationProvider";
 import { useAppTheme } from "@/components/providers/ThemeProvider";
@@ -34,6 +38,7 @@ const NAV_ITEMS = [
   { href: "/", label: "Resumen", icon: LayoutDashboard, badge: null },
   { href: "/markets", label: "Gráficos", icon: BarChart3, badge: "LIVE" },
   { href: "/signals", label: "Señales", icon: Bell, badge: null },
+  { href: "/backtest", label: "Backtest", icon: FlaskConical, badge: "SIM" },
   { href: "/trades", label: "Mis Operaciones", icon: Wallet, badge: "BYBIT" },
   { href: "/news", label: "Noticias", icon: Newspaper, badge: "WIRE" },
   { href: "/whales", label: "Ballenas", icon: Landmark, badge: "13F" },
@@ -56,10 +61,24 @@ export function TerminalShell({ children }: { children: React.ReactNode }) {
   const { isDark } = useAppTheme();
 
   const [collapsed, setCollapsed] = useState(false);
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [cmdOpen, setCmdOpen] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [notifOpen, setNotifOpen] = useState(false);
   const [clock, setClock] = useState("");
   const notifRef = useRef<HTMLDivElement | null>(null);
+
+  // Global Ctrl+K / Cmd+K shortcut for instant Command Palette
+  useEffect(() => {
+    const handleKey = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        setCmdOpen((v) => !v);
+      }
+    };
+    window.addEventListener("keydown", handleKey);
+    return () => window.removeEventListener("keydown", handleKey);
+  }, []);
 
   useEffect(() => {
     if (!notifOpen) return;
@@ -103,9 +122,66 @@ export function TerminalShell({ children }: { children: React.ReactNode }) {
       className="flex min-h-screen transition-colors duration-200"
       style={{ backgroundColor: "var(--bg-canvas)", color: "var(--text-main)" }}
     >
-      {/* Modelo 4 Hybrid Executive: Sleek Matte Charcoal Sidebar */}
+      {/* Mobile Responsive Sidebar Drawer */}
+      {mobileMenuOpen && (
+        <div
+          className="fixed inset-0 z-50 flex lg:hidden"
+          onClick={() => setMobileMenuOpen(false)}
+        >
+          <div className="fixed inset-0 bg-black/65 backdrop-blur-xs" />
+          <aside
+            className="relative z-10 flex h-full w-[250px] flex-col border-r border-zinc-800 bg-[#18181B] text-zinc-200 shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex h-15 items-center justify-between border-b border-white/[0.06] px-4">
+              <div className="flex items-center gap-2.5">
+                <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-gradient-to-br from-amber-400 to-emerald-400 text-zinc-950">
+                  <Sparkles className="h-4 w-4" />
+                </div>
+                <span className="text-sm font-bold text-zinc-50">QuantDesk</span>
+              </div>
+              <button
+                onClick={() => setMobileMenuOpen(false)}
+                className="rounded-lg p-1.5 text-zinc-400 hover:bg-white/[0.07] hover:text-white"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <nav className="flex-1 space-y-1 overflow-y-auto p-3">
+              {NAV_ITEMS.map((item) => {
+                const Icon = item.icon;
+                const active = pathname === item.href;
+                return (
+                  <Link
+                    key={item.href}
+                    href={item.href}
+                    onClick={() => setMobileMenuOpen(false)}
+                    className={`flex items-center justify-between rounded-xl px-3 py-2.5 text-[13px] font-medium transition ${
+                      active
+                        ? "bg-white/[0.09] text-white"
+                        : "text-zinc-400 hover:bg-white/[0.04] hover:text-zinc-100"
+                    }`}
+                  >
+                    <span className="flex items-center gap-3">
+                      <Icon className={`h-4 w-4 ${active ? "text-amber-400" : "text-zinc-400"}`} />
+                      <span className="font-semibold">{item.label}</span>
+                    </span>
+                    {item.badge && (
+                      <span className="rounded-full bg-amber-500/15 px-2 py-0.5 text-[10px] font-bold text-amber-300">
+                        {item.badge}
+                      </span>
+                    )}
+                  </Link>
+                );
+              })}
+            </nav>
+          </aside>
+        </div>
+      )}
+
+      {/* Modelo 4 Hybrid Executive: Sleek Matte Charcoal Sidebar (Desktop) */}
       <aside
-        className={`sticky top-0 flex h-screen shrink-0 flex-col border-r border-zinc-800/80 bg-[#18181B] text-zinc-200 transition-all duration-200 ${
+        className={`sticky top-0 hidden h-screen shrink-0 flex-col border-r border-zinc-800/80 bg-[#18181B] text-zinc-200 transition-all duration-200 lg:flex ${
           collapsed ? "w-[72px]" : "w-[228px]"
         }`}
       >
@@ -236,8 +312,21 @@ export function TerminalShell({ children }: { children: React.ReactNode }) {
             borderColor: "var(--border-main)",
           }}
         >
-          {/* Left: Clean Market Pills */}
+          {/* Left: Mobile Menu + Clean Market Pills */}
           <div className="flex items-center gap-2.5 overflow-x-auto">
+            <button
+              type="button"
+              onClick={() => setMobileMenuOpen(true)}
+              className="flex shrink-0 items-center justify-center rounded-xl border p-2 lg:hidden"
+              style={{
+                backgroundColor: "var(--bg-card)",
+                borderColor: "var(--border-main)",
+                color: "var(--text-main)",
+              }}
+              title="Abrir menú"
+            >
+              <Menu className="h-4 w-4" />
+            </button>
             {/* Dólar CCL */}
             <div
               className="flex shrink-0 items-center gap-2 rounded-full border px-3 py-1.5"
@@ -313,8 +402,31 @@ export function TerminalShell({ children }: { children: React.ReactNode }) {
             )}
           </div>
 
-          {/* Right: Alerts + Refresh + Clock */}
+          {/* Right: Quick Search Ctrl+K + Alerts + Refresh + Clock */}
           <div className="flex shrink-0 items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setCmdOpen(true)}
+              className="flex items-center gap-2 rounded-full border px-3 py-1.5 text-xs transition"
+              style={{
+                backgroundColor: "var(--bg-card)",
+                borderColor: "var(--border-main)",
+                color: "var(--text-muted)",
+              }}
+              title="Búsqueda rápida de activos y vistas (Ctrl + K)"
+            >
+              <Search className="h-3.5 w-3.5 text-amber-400" />
+              <span className="hidden md:inline">Buscar...</span>
+              <kbd
+                className="hidden rounded px-1.5 py-0.5 font-mono text-[10px] font-bold sm:inline"
+                style={{
+                  backgroundColor: "var(--bg-subtle)",
+                  color: "var(--text-body)",
+                }}
+              >
+                Ctrl K
+              </kbd>
+            </button>
             {permission === "default" && (
               <button
                 onClick={() => void requestBrowserPermission()}
@@ -570,8 +682,10 @@ export function TerminalShell({ children }: { children: React.ReactNode }) {
         </header>
 
         {/* Page Container */}
-        <main className="mx-auto w-full max-w-[1600px] flex-1 p-5 lg:p-6">{children}</main>
+        <main className="mx-auto w-full max-w-[1600px] flex-1 p-4 sm:p-5 lg:p-6">{children}</main>
       </div>
+
+      <CommandPalette open={cmdOpen} onClose={() => setCmdOpen(false)} />
     </div>
   );
 }

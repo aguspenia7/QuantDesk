@@ -14,7 +14,7 @@ import {
   sendTelegramMessage,
 } from "@/lib/notifications/telegram";
 import { MarketType, Timeframe } from "@/lib/types";
-import { publishTerminalEvent, SignalEventPayload } from "./event-bus";
+import { publishTerminalEvent, PriceAlertEventPayload, SignalEventPayload } from "./event-bus";
 
 export interface TrackResult {
   checkedCount: number;
@@ -45,8 +45,12 @@ export async function trackActiveSignals(): Promise<TrackResult> {
     },
   });
 
+  const activePriceAlerts = await prisma.priceAlert.findMany({
+    where: { status: "ACTIVE" },
+  });
+
   const trackedAt = new Date().toISOString();
-  if (activeSignals.length === 0) {
+  if (activeSignals.length === 0 && activePriceAlerts.length === 0) {
     publishTerminalEvent({
       kind: "engine_status",
       data: { lastTrackAt: trackedAt, closedCount: 0 },
@@ -328,6 +332,48 @@ export async function trackActiveSignals(): Promise<TrackResult> {
     if (config?.telegramEnabled && config.telegramBotToken && config.telegramChatId) {
       const html = formatClosedSignalTelegramHtml(payload);
       await sendTelegramMessage(config.telegramBotToken, config.telegramChatId, html, updated.id);
+    }
+  }
+
+  // Evaluate custom user Price Alerts against live prices
+  for (const pa of activePriceAlerts) {
+    const livePx = priceBySymbol.get(pa.symbol);
+    if (livePx === undefined) continue;
+    const hit =
+      pa.direction === "BELOW" ? livePx <= pa.targetPrice : livePx >= pa.targetPrice;
+    if (!hit) continue;
+
+    const triggeredAt = new Date();
+    await prisma.priceAlert
+      .update({
+        where: { id: pa.id },
+        data: { status: "TRIGGERED", triggeredPrice: livePx, triggeredAt },
+      })
+      .catch(() => {});
+
+    const paPayload: PriceAlertEventPayload = {
+      id: pa.id,
+      symbol: pa.symbol,
+      displayName: pa.displayName,
+      direction: pa.direction as "ABOVE" | "BELOW",
+      targetPrice: pa.targetPrice,
+      triggeredPrice: livePx,
+      currency: pa.currency,
+      note: pa.note,
+      triggeredAt: triggeredAt.toISOString(),
+    };
+    publishTerminalEvent({ kind: "price_alert", data: paPayload });
+
+    if (config?.telegramEnabled && config.telegramBotToken && config.telegramChatId) {
+      const dirWord = pa.direction === "BELOW" ? "bajó a" : "subió a";
+      const html = [
+        `🔔 <b>ALERTA DE PRECIO ALCANZADA — ${pa.symbol}</b>`,
+        `📌 ${pa.displayName} ${dirWord} <code>${livePx.toFixed(2)} ${pa.currency}</code> (objetivo: ${pa.targetPrice.toFixed(2)})`,
+        pa.note ? `📝 Nota: ${pa.note}` : "",
+      ]
+        .filter(Boolean)
+        .join("\n");
+      await sendTelegramMessage(config.telegramBotToken, config.telegramChatId, html);
     }
   }
 

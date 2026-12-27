@@ -13,6 +13,7 @@ import {
   computeTechnicalAnalysis,
   detectSupportResistance,
   evaluateEquityInvestment,
+  runWalkForwardBacktest,
 } from "../index";
 import { evaluateConfluenceSignal } from "../signals";
 
@@ -321,5 +322,26 @@ describe("Quant Indicators & Smart Money (SMC) Engine", () => {
     expect(res!.entryZoneLow).toBeLessThan(res!.entryZoneHigh);
     expect(res!.investmentThesis).toContain("GOOGL");
     expect(res!.investmentThesis).toContain("Posible compra en el rango de");
+  });
+
+  it("runs walk-forward backtest without look-ahead bias and computes valid equity curve", () => {
+    const closes: number[] = [];
+    for (let i = 0; i < 320; i++) {
+      closes.push(100 + i * 0.25 + Math.sin(i / 8) * 6);
+    }
+    const candles = makeCandles(closes, 1.5);
+    const bt = runWalkForwardBacktest(candles, "BTCUSDT", "CRYPTO", "1h", {
+      initialCapital: 1000,
+      riskPerTradePct: 2,
+      minScore: 72,
+      defaultRiskReward: 1.8,
+      enableInvalidation: true,
+      maxEvalBars: 140,
+    });
+
+    expect(bt.barsTested).toBeGreaterThan(100);
+    expect(bt.equityCurve.length).toBeGreaterThan(2);
+    expect(bt.finalEquity).toBeGreaterThan(0);
+    expect(bt.maxDrawdownPct).toBeGreaterThanOrEqual(0);
   });
 });

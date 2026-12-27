@@ -193,3 +193,21 @@ model NewsAlert {
   @@index([market, publishedAt])
   @@index([impact, publishedAt])
 }
+
+model PriceAlert {
+  id             String    @id @default(cuid())
+  symbol         String
+  market         String
+  displayName    String
+  direction      String    // "ABOVE" | "BELOW"
+  targetPrice    Float
+  currency       String    // "USDT" | "USD" | "ARS"
+  note           String?
+  status         String    @default("ACTIVE") // "ACTIVE" | "TRIGGERED" | "CANCELLED"
+  triggeredPrice Float?
+  triggeredAt    DateTime?
+  createdAt      DateTime  @default(now())
+
+  @@index([status, symbol])
+  @@index([createdAt])
+}

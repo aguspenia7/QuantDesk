@@ -13,6 +13,7 @@ import Link from "next/link";
 import { Bell, CheckCircle2, Newspaper, TrendingDown, TrendingUp, X, XCircle } from "lucide-react";
 import {
   NewsEventPayload,
+  PriceAlertEventPayload,
   SignalEventPayload,
   TerminalEvent,
   WhaleEventPayload,
@@ -483,6 +484,22 @@ export function NotificationProvider({ children }: { children: React.ReactNode }
               n.sentiment === "BEARISH" ? "bear" : n.sentiment === "BULLISH" ? "bull" : "info",
               n.publishedAt,
             );
+            setLastEventSeq((seq) => seq + 1);
+          } else if (parsed.kind === "price_alert") {
+            const pa = parsed.data as PriceAlertEventPayload;
+            const cur = (pa.currency || "USD") as "USDT" | "USD" | "ARS";
+            const dirLabel = pa.direction === "BELOW" ? "bajó al objetivo" : "subió al objetivo";
+            const title = `🔔 Alerta de Precio: ${pa.symbol}`;
+            const subtitle = `${dirLabel} ${formatPrice(pa.targetPrice, cur)} (actual ${formatPrice(pa.triggeredPrice, cur)})${pa.note ? ` · ${pa.note}` : ""}`;
+            pushToast({
+              kind: "signal_created",
+              title,
+              subtitle,
+              symbol: pa.symbol,
+              timeframe: "1d",
+              variant: pa.direction === "BELOW" ? "bull" : "info",
+            });
+            dispatchNativeAlert(title, subtitle, "info", pa.triggeredAt);
             setLastEventSeq((seq) => seq + 1);
           } else if (parsed.kind === "engine_status") {
             if ((parsed.data.createdCount ?? 0) > 0 || (parsed.data.closedCount ?? 0) > 0) {

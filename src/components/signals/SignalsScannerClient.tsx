@@ -5,6 +5,7 @@ import Link from "next/link";
 import {
   BarChart3,
   Bell,
+  BellPlus,
   Building2,
   CheckCircle2,
   Loader2,
@@ -19,6 +20,7 @@ import {
   Zap,
 } from "lucide-react";
 import { BybitFollowModal, FollowableSignal } from "@/components/bybit/BybitFollowModal";
+import { PriceAlertDraft, PriceAlertModal } from "@/components/markets/PriceAlertModal";
 import { useNotifications } from "@/components/providers/NotificationProvider";
 import { formatPrice, formatTimeAgo } from "@/lib/format";
 import { RadarEntry, ScanResult } from "@/lib/engine/scanner";
@@ -80,6 +82,7 @@ export function SignalsScannerClient() {
   const [emittedSignals, setEmittedSignals] = useState<EmittedSignalDTO[]>([]);
   const [bybitOrders, setBybitOrders] = useState<BybitOrderDTO[]>([]);
   const [selectedToFollow, setSelectedToFollow] = useState<FollowableSignal | null>(null);
+  const [priceAlertDraft, setPriceAlertDraft] = useState<PriceAlertDraft | null>(null);
 
   const [equitiesMacro, setEquitiesMacro] = useState<EquityMacroCardDTO[]>([]);
   const [loadingEquities, setLoadingEquities] = useState(false);
@@ -873,12 +876,32 @@ export function SignalsScannerClient() {
                         <b className="text-rose-400">${eq.stopLoss.toFixed(2)}</b> (R:R 1:{eq.riskRewardRatio})
                       </div>
                       <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setPriceAlertDraft({
+                              symbol: eq.symbol,
+                              market: "USA",
+                              displayName: eq.displayName,
+                              currentPrice: eq.currentPrice,
+                              currency: "USD",
+                              suggestedPrice: isBuy ? eq.entryZoneHigh : eq.entryZoneLow,
+                              suggestedNote: isBuy
+                                ? `Rango macro de compra ($${eq.entryZoneLow}–$${eq.entryZoneHigh})`
+                                : `Rango macro de venta ($${eq.entryZoneLow}–$${eq.entryZoneHigh})`,
+                            })
+                          }
+                          className="inline-flex items-center gap-1 rounded-full border border-amber-500/40 bg-amber-500/10 px-2.5 py-1 font-semibold text-amber-400 hover:bg-amber-500/20"
+                        >
+                          <BellPlus className="h-3.5 w-3.5" />
+                          Avisarme
+                        </button>
                         <Link
                           href={`/markets?symbol=${encodeURIComponent(eq.symbol)}&timeframe=1d`}
                           className="surface-subtle inline-flex items-center gap-1 rounded-full px-3 py-1 font-semibold text-body hover:text-main"
                         >
                           <BarChart3 className="h-3.5 w-3.5" />
-                          Gráfico 1D (USD)
+                          Gráfico 1D
                         </Link>
                         {eq.cedearSymbol && (
                           <Link
@@ -902,6 +925,11 @@ export function SignalsScannerClient() {
         signal={selectedToFollow}
         onClose={() => setSelectedToFollow(null)}
         onExecuted={() => void loadEmittedAndOrders()}
+      />
+
+      <PriceAlertModal
+        draft={priceAlertDraft}
+        onClose={() => setPriceAlertDraft(null)}
       />
     </div>
   );
