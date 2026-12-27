@@ -13,8 +13,8 @@ export interface YahooStockQuote {
   updatedAt: string;
 }
 
-const quoteCache = new TtlCache<YahooStockQuote>("yahoo-quotes", 30_000);
-const candleCache = new TtlCache<Candle[]>("yahoo-candles", 45_000);
+const quoteCache = new TtlCache<YahooStockQuote>("yahoo-quotes", 45_000);
+const candleCache = new TtlCache<Candle[]>("yahoo-candles", 60_000);
 
 const YAHOO_HOSTS = [
   "https://query1.finance.yahoo.com",
@@ -155,8 +155,8 @@ export async function fetchYahooQuotes(
     }
   }
 
-  // Batch requests in chunks of 4 to stay gentle on Yahoo Finance
-  const BATCH_SIZE = 4;
+  // Batch requests in chunks of 8 to load 40+ equities quickly without hammering Yahoo Finance
+  const BATCH_SIZE = 8;
   for (let i = 0; i < toFetch.length; i += BATCH_SIZE) {
     const batch = toFetch.slice(i, i + BATCH_SIZE);
     const settled = await Promise.all(batch.map((sym) => fetchSingleYahooQuote(sym)));

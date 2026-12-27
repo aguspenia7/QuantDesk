@@ -15,63 +15,119 @@ export interface DefaultAssetDef {
   lastUpdatedAt: Date | null;
 }
 
-const RAW_DEFAULT_ASSETS: Array<{
+interface EquityMasterDef {
+  symbol: string;
+  name: string;
+  cedearRatio?: number;
+}
+
+/**
+ * 43 Top Global Equities & ETFs — each gets BOTH:
+ * 1) Real Equity ("USA") for Macro Investment (1D/Weekly valuation & buy/sell ranges)
+ * 2) Equity Perpetual ("STOCK_FUTURES", `${symbol}-PERP`) for Bybit tactical Long/Short trading
+ * Plus top Argentina BYMA CEDEARs where `cedearRatio` is listed.
+ */
+const EQUITY_MASTER_LIST: EquityMasterDef[] = [
+  // Mega-Cap Tech & Indices
+  { symbol: "NVDA", name: "NVIDIA Corp.", cedearRatio: 24 },
+  { symbol: "AAPL", name: "Apple Inc.", cedearRatio: 20 },
+  { symbol: "MSFT", name: "Microsoft Corp.", cedearRatio: 30 },
+  { symbol: "AMZN", name: "Amazon.com Inc.", cedearRatio: 144 },
+  { symbol: "GOOGL", name: "Alphabet Inc.", cedearRatio: 58 },
+  { symbol: "META", name: "Meta Platforms Inc.", cedearRatio: 24 },
+  { symbol: "TSLA", name: "Tesla Inc.", cedearRatio: 15 },
+  { symbol: "SPY", name: "SPDR S&P 500 ETF", cedearRatio: 20 },
+  { symbol: "QQQ", name: "Invesco QQQ Trust", cedearRatio: 20 },
+
+  // High-Momentum AI, Semis, Space, Biotech & Data Centers (user requested + leaders)
+  { symbol: "MRNA", name: "Moderna Inc.", cedearRatio: 19 },
+  { symbol: "SNDK", name: "SanDisk Corp." },
+  { symbol: "MU", name: "Micron Technology", cedearRatio: 5 },
+  { symbol: "NBIS", name: "Nebius Group N.V." },
+  { symbol: "IREN", name: "IREN Limited" },
+  { symbol: "ASTS", name: "AST SpaceMobile" },
+  { symbol: "RKLB", name: "Rocket Lab USA" },
+  { symbol: "AMD", name: "AMD Inc.", cedearRatio: 10 },
+  { symbol: "AVGO", name: "Broadcom Inc.", cedearRatio: 39 },
+  { symbol: "TSM", name: "Taiwan Semiconductor", cedearRatio: 9 },
+  { symbol: "ARM", name: "Arm Holdings" },
+  { symbol: "SMCI", name: "Super Micro Computer" },
+  { symbol: "ORCL", name: "Oracle Corp.", cedearRatio: 3 },
+  { symbol: "INTC", name: "Intel Corp.", cedearRatio: 5 },
+  { symbol: "VRT", name: "Vertiv Holdings" },
+  { symbol: "OKLO", name: "Oklo Inc." },
+  { symbol: "IONQ", name: "IonQ Inc." },
+
+  // Software, Fintech, Crypto-Proxies & Consumer Leaders
+  { symbol: "PLTR", name: "Palantir Technologies", cedearRatio: 3 },
+  { symbol: "COIN", name: "Coinbase Global", cedearRatio: 27 },
+  { symbol: "MSTR", name: "Strategy (MicroStrategy)" },
+  { symbol: "HOOD", name: "Robinhood Markets" },
+  { symbol: "SOFI", name: "SoFi Technologies" },
+  { symbol: "HIMS", name: "Hims & Hers Health" },
+  { symbol: "APP", name: "AppLovin Corp." },
+  { symbol: "CRWD", name: "CrowdStrike Holdings" },
+  { symbol: "NFLX", name: "Netflix Inc.", cedearRatio: 48 },
+  { symbol: "SPOT", name: "Spotify Technology", cedearRatio: 28 },
+  { symbol: "UBER", name: "Uber Technologies", cedearRatio: 2 },
+  { symbol: "MELI", name: "MercadoLibre Inc.", cedearRatio: 120 },
+  { symbol: "BABA", name: "Alibaba Group", cedearRatio: 9 },
+  { symbol: "JPM", name: "JPMorgan Chase", cedearRatio: 15 },
+  { symbol: "V", name: "Visa Inc.", cedearRatio: 18 },
+  { symbol: "KO", name: "Coca-Cola Co.", cedearRatio: 5 },
+  { symbol: "LLY", name: "Eli Lilly & Co.", cedearRatio: 56 },
+];
+
+const CRYPTO_ASSETS: Array<{
   symbol: string;
   displayName: string;
   market: MarketType;
-  baseSymbol: string | null;
-  cedearRatio: number | null;
-  currency: "USDT" | "USD" | "ARS";
+  baseSymbol: string;
+  cedearRatio: null;
+  currency: "USDT";
 }> = [
-  // Crypto (Binance / Bybit USDT Perpetuals)
   { symbol: "BTCUSDT", displayName: "Bitcoin", market: "CRYPTO", baseSymbol: "BTC", cedearRatio: null, currency: "USDT" },
   { symbol: "ETHUSDT", displayName: "Ethereum", market: "CRYPTO", baseSymbol: "ETH", cedearRatio: null, currency: "USDT" },
   { symbol: "SOLUSDT", displayName: "Solana", market: "CRYPTO", baseSymbol: "SOL", cedearRatio: null, currency: "USDT" },
   { symbol: "BNBUSDT", displayName: "BNB", market: "CRYPTO", baseSymbol: "BNB", cedearRatio: null, currency: "USDT" },
   { symbol: "XRPUSDT", displayName: "XRP", market: "CRYPTO", baseSymbol: "XRP", cedearRatio: null, currency: "USDT" },
   { symbol: "LINKUSDT", displayName: "Chainlink", market: "CRYPTO", baseSymbol: "LINK", cedearRatio: null, currency: "USDT" },
+];
 
-  // Futuros Perpetuos de Acciones (Bybit Perps — Trading Long/Short)
-  { symbol: "NVDA-PERP", displayName: "NVIDIA Perpetuo", market: "STOCK_FUTURES", baseSymbol: "NVDA", cedearRatio: null, currency: "USDT" },
-  { symbol: "TSLA-PERP", displayName: "Tesla Perpetuo", market: "STOCK_FUTURES", baseSymbol: "TSLA", cedearRatio: null, currency: "USDT" },
-  { symbol: "AAPL-PERP", displayName: "Apple Perpetuo", market: "STOCK_FUTURES", baseSymbol: "AAPL", cedearRatio: null, currency: "USDT" },
-  { symbol: "MSFT-PERP", displayName: "Microsoft Perpetuo", market: "STOCK_FUTURES", baseSymbol: "MSFT", cedearRatio: null, currency: "USDT" },
-  { symbol: "AMZN-PERP", displayName: "Amazon Perpetuo", market: "STOCK_FUTURES", baseSymbol: "AMZN", cedearRatio: null, currency: "USDT" },
-  { symbol: "META-PERP", displayName: "Meta Perpetuo", market: "STOCK_FUTURES", baseSymbol: "META", cedearRatio: null, currency: "USDT" },
-  { symbol: "GOOGL-PERP", displayName: "Alphabet Perpetuo", market: "STOCK_FUTURES", baseSymbol: "GOOGL", cedearRatio: null, currency: "USDT" },
-  { symbol: "AMD-PERP", displayName: "AMD Perpetuo", market: "STOCK_FUTURES", baseSymbol: "AMD", cedearRatio: null, currency: "USDT" },
-  { symbol: "PLTR-PERP", displayName: "Palantir Perpetuo", market: "STOCK_FUTURES", baseSymbol: "PLTR", cedearRatio: null, currency: "USDT" },
-  { symbol: "COIN-PERP", displayName: "Coinbase Perpetuo", market: "STOCK_FUTURES", baseSymbol: "COIN", cedearRatio: null, currency: "USDT" },
-  { symbol: "SPY-PERP", displayName: "S&P 500 Perpetuo", market: "STOCK_FUTURES", baseSymbol: "SPY", cedearRatio: null, currency: "USDT" },
-  { symbol: "QQQ-PERP", displayName: "Nasdaq 100 Perpetuo", market: "STOCK_FUTURES", baseSymbol: "QQQ", cedearRatio: null, currency: "USDT" },
+const STOCK_FUTURES_ASSETS = EQUITY_MASTER_LIST.map((eq) => ({
+  symbol: `${eq.symbol}-PERP`,
+  displayName: `${eq.name} (Futuro)`,
+  market: "STOCK_FUTURES" as MarketType,
+  baseSymbol: eq.symbol,
+  cedearRatio: null,
+  currency: "USDT" as const,
+}));
 
-  // Acciones y ETFs USA
-  { symbol: "AAPL", displayName: "Apple Inc.", market: "USA", baseSymbol: "AAPL", cedearRatio: null, currency: "USD" },
-  { symbol: "MSFT", displayName: "Microsoft Corp.", market: "USA", baseSymbol: "MSFT", cedearRatio: null, currency: "USD" },
-  { symbol: "NVDA", displayName: "NVIDIA Corp.", market: "USA", baseSymbol: "NVDA", cedearRatio: null, currency: "USD" },
-  { symbol: "MELI", displayName: "MercadoLibre Inc.", market: "USA", baseSymbol: "MELI", cedearRatio: null, currency: "USD" },
-  { symbol: "SPY", displayName: "SPDR S&P 500 ETF", market: "USA", baseSymbol: "SPY", cedearRatio: null, currency: "USD" },
-  { symbol: "QQQ", displayName: "Invesco QQQ Trust", market: "USA", baseSymbol: "QQQ", cedearRatio: null, currency: "USD" },
-  { symbol: "TSLA", displayName: "Tesla Inc.", market: "USA", baseSymbol: "TSLA", cedearRatio: null, currency: "USD" },
-  { symbol: "AMZN", displayName: "Amazon.com Inc.", market: "USA", baseSymbol: "AMZN", cedearRatio: null, currency: "USD" },
-  { symbol: "GOOGL", displayName: "Alphabet Inc.", market: "USA", baseSymbol: "GOOGL", cedearRatio: null, currency: "USD" },
-  { symbol: "META", displayName: "Meta Platforms Inc.", market: "USA", baseSymbol: "META", cedearRatio: null, currency: "USD" },
-  { symbol: "AMD", displayName: "AMD Inc.", market: "USA", baseSymbol: "AMD", cedearRatio: null, currency: "USD" },
-  { symbol: "KO", displayName: "Coca-Cola Co.", market: "USA", baseSymbol: "KO", cedearRatio: null, currency: "USD" },
+const REAL_EQUITY_ASSETS = EQUITY_MASTER_LIST.map((eq) => ({
+  symbol: eq.symbol,
+  displayName: eq.name,
+  market: "USA" as MarketType,
+  baseSymbol: eq.symbol,
+  cedearRatio: null,
+  currency: "USD" as const,
+}));
 
-  // CEDEARs Argentina (Ratios BYMA)
-  { symbol: "AAPL.CEDEAR", displayName: "Apple CEDEAR", market: "CEDEAR", baseSymbol: "AAPL", cedearRatio: 20, currency: "ARS" },
-  { symbol: "MSFT.CEDEAR", displayName: "Microsoft CEDEAR", market: "CEDEAR", baseSymbol: "MSFT", cedearRatio: 30, currency: "ARS" },
-  { symbol: "NVDA.CEDEAR", displayName: "NVIDIA CEDEAR", market: "CEDEAR", baseSymbol: "NVDA", cedearRatio: 24, currency: "ARS" },
-  { symbol: "MELI.CEDEAR", displayName: "MercadoLibre CEDEAR", market: "CEDEAR", baseSymbol: "MELI", cedearRatio: 120, currency: "ARS" },
-  { symbol: "KO.CEDEAR", displayName: "Coca-Cola CEDEAR", market: "CEDEAR", baseSymbol: "KO", cedearRatio: 5, currency: "ARS" },
-  { symbol: "SPY.CEDEAR", displayName: "S&P 500 CEDEAR", market: "CEDEAR", baseSymbol: "SPY", cedearRatio: 20, currency: "ARS" },
-  { symbol: "AMZN.CEDEAR", displayName: "Amazon CEDEAR", market: "CEDEAR", baseSymbol: "AMZN", cedearRatio: 144, currency: "ARS" },
-  { symbol: "GOOGL.CEDEAR", displayName: "Alphabet CEDEAR", market: "CEDEAR", baseSymbol: "GOOGL", cedearRatio: 58, currency: "ARS" },
-  { symbol: "TSLA.CEDEAR", displayName: "Tesla CEDEAR", market: "CEDEAR", baseSymbol: "TSLA", cedearRatio: 15, currency: "ARS" },
-  { symbol: "META.CEDEAR", displayName: "Meta CEDEAR", market: "CEDEAR", baseSymbol: "META", cedearRatio: 24, currency: "ARS" },
-  { symbol: "AMD.CEDEAR", displayName: "AMD CEDEAR", market: "CEDEAR", baseSymbol: "AMD", cedearRatio: 10, currency: "ARS" },
-  { symbol: "QQQ.CEDEAR", displayName: "QQQ Nasdaq CEDEAR", market: "CEDEAR", baseSymbol: "QQQ", cedearRatio: 20, currency: "ARS" },
+const CEDEAR_ASSETS = EQUITY_MASTER_LIST.filter((eq) => typeof eq.cedearRatio === "number").map(
+  (eq) => ({
+    symbol: `${eq.symbol}.CEDEAR`,
+    displayName: `${eq.name.replace(/\s+(Inc\.|Corp\.|Co\.|Group|Holdings|Technologies|N\.V\.)$/i, "")} CEDEAR`,
+    market: "CEDEAR" as MarketType,
+    baseSymbol: eq.symbol,
+    cedearRatio: eq.cedearRatio!,
+    currency: "ARS" as const,
+  }),
+);
+
+const RAW_DEFAULT_ASSETS = [
+  ...CRYPTO_ASSETS,
+  ...STOCK_FUTURES_ASSETS,
+  ...REAL_EQUITY_ASSETS,
+  ...CEDEAR_ASSETS,
 ];
 
 export const DEFAULT_ASSETS: DefaultAssetDef[] = RAW_DEFAULT_ASSETS.map((a) => ({

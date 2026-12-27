@@ -80,7 +80,7 @@ export async function GET() {
   const cclRate = ccl?.venta ?? null;
 
   const items: EquityMacroCardDTO[] = [];
-  const BATCH_SIZE = 4;
+  const BATCH_SIZE = 6;
 
   for (let i = 0; i < usaAssets.length; i += BATCH_SIZE) {
     const batch = usaAssets.slice(i, i + BATCH_SIZE);

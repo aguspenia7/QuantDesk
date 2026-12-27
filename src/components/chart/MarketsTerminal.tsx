@@ -117,6 +117,30 @@ export function MarketsTerminal() {
     [assets, selectedSymbol],
   );
 
+  // Sibling instruments sharing the same underlying equity (Real Stock <-> Equity Perpetual <-> CEDEAR)
+  const siblingInstruments = useMemo(() => {
+    if (!activeAsset || activeAsset.market === "CRYPTO") return null;
+    const root = (
+      activeAsset.baseSymbol ||
+      activeAsset.symbol.replace(/(-PERP|\.CEDEAR)$/i, "")
+    ).toUpperCase();
+    const equity = assets.find((a) => a.market === "USA" && a.symbol.toUpperCase() === root) ?? null;
+    const perp =
+      assets.find(
+        (a) =>
+          a.market === "STOCK_FUTURES" &&
+          (a.baseSymbol?.toUpperCase() === root || a.symbol.toUpperCase() === `${root}-PERP`),
+      ) ?? null;
+    const cedear =
+      assets.find(
+        (a) =>
+          a.market === "CEDEAR" &&
+          (a.baseSymbol?.toUpperCase() === root || a.symbol.toUpperCase() === `${root}.CEDEAR`),
+      ) ?? null;
+    const count = [equity, perp, cedear].filter(Boolean).length;
+    return count >= 2 ? { root, equity, perp, cedear } : null;
+  }, [activeAsset, assets]);
+
   const fetchAssetSignals = useCallback(async () => {
     if (!selectedSymbol) return;
     try {
@@ -480,7 +504,61 @@ export function MarketsTerminal() {
               )}
             </div>
 
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
+              {/* Instant Switcher: Acción Real <-> Futuro Perpetuo (Bybit) <-> CEDEAR */}
+              {siblingInstruments && (
+                <div
+                  className="surface-subtle flex items-center gap-1 rounded-full p-1 text-[11px]"
+                  title="Cambiar entre la Acción Real, su Futuro Perpetuo en Bybit o su CEDEAR"
+                >
+                  {siblingInstruments.equity && (
+                    <button
+                      type="button"
+                      onClick={() => handleSelectAsset(siblingInstruments.equity!.symbol, "1d")}
+                      className={`rounded-full px-2.5 py-1 font-semibold transition ${
+                        activeAsset?.market === "USA"
+                          ? "btn-primary shadow-sm"
+                          : "text-muted hover:text-main"
+                      }`}
+                    >
+                      Acción Real
+                    </button>
+                  )}
+                  {siblingInstruments.perp && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        handleSelectAsset(
+                          siblingInstruments.perp!.symbol,
+                          timeframe === "1d" ? "15m" : timeframe,
+                        )
+                      }
+                      className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 font-semibold transition ${
+                        activeAsset?.market === "STOCK_FUTURES"
+                          ? "bg-amber-400 font-bold text-zinc-950 shadow-sm"
+                          : "text-muted hover:text-main"
+                      }`}
+                    >
+                      <Zap className="h-3 w-3" />
+                      Futuro Bybit
+                    </button>
+                  )}
+                  {siblingInstruments.cedear && (
+                    <button
+                      type="button"
+                      onClick={() => handleSelectAsset(siblingInstruments.cedear!.symbol, "1d")}
+                      className={`rounded-full px-2.5 py-1 font-semibold transition ${
+                        activeAsset?.market === "CEDEAR"
+                          ? "btn-primary shadow-sm"
+                          : "text-muted hover:text-main"
+                      }`}
+                    >
+                      CEDEAR
+                    </button>
+                  )}
+                </div>
+              )}
+
               {activeAsset?.market === "CEDEAR" && (
                 <div className="surface-subtle flex items-center rounded-full p-1 text-xs">
                   <button
