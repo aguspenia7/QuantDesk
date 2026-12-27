@@ -5,11 +5,11 @@ import { DEFAULT_ASSETS } from "@/lib/market/default-assets";
 import { getCclRate } from "@/lib/market/dolarapi";
 import { fetchYahooDeepCandles } from "@/lib/market/yahoo";
 import {
-  DetectedMacroOpportunity,
+  DailyAssetSignal,
   OpportunityAssetInput,
   PortfolioMode,
   runOpportunityPortfolioSimulation,
-  scanMacroOpportunitiesForAsset,
+  scanMacroSignalsForAsset,
 } from "@/lib/quant/portfolio-sim";
 import { MarketType } from "@/lib/types";
 
@@ -18,12 +18,15 @@ export const dynamic = "force-dynamic";
 const requestSchema = z.object({
   mode: z.enum(["USD_STOCKS", "CEDEARS_ARS", "USD_GLOBAL"]).default("USD_STOCKS"),
   initialCapital: z.number().min(100).max(500_000_000).default(10_000),
-  tranchePct: z.number().min(5).max(50).default(16),
+  tranchePct: z.number().min(5).max(50).default(20),
   minOpportunityScore: z.number().min(48).max(82).default(62),
   maxTranchesPerAsset: z.number().int().min(1).max(3).default(2),
-  feeBuyPct: z.number().min(0).max(2.5).optional(),
+  feePerSidePct: z.number().min(0).max(2.5).optional(),
   forceRefresh: z.boolean().default(false),
 });
+
+// Explicitly exclude crypto-dependent stocks from pure US Equities & CEDEARs
+const CRYPTO_PROXY_BASES = new Set(["COIN", "MSTR", "IREN", "RIOT", "MARA", "CLSK", "HUT"]);
 
 interface UniverseSpec {
   symbol: string;
@@ -35,10 +38,15 @@ interface UniverseSpec {
 
 function getOpportunityUniverse(mode: PortfolioMode): UniverseSpec[] {
   const bySym = new Map(DEFAULT_ASSETS.map((a) => [a.symbol, a]));
-  const pick = (symbols: string[]): UniverseSpec[] =>
+  const pick = (symbols: string[], excludeCryptoProxies: boolean): UniverseSpec[] =>
     symbols
       .map((s) => bySym.get(s))
       .filter((a): a is NonNullable<typeof a> => Boolean(a))
+      .filter((a) => {
+        if (!excludeCryptoProxies) return true;
+        const base = (a.baseSymbol || a.symbol.replace(/(\.CEDEAR|-PERP)$/i, "")).toUpperCase();
+        return !CRYPTO_PROXY_BASES.has(base);
+      })
       .map((a) => ({
         symbol: a.symbol,
         displayName: a.displayName,
@@ -48,47 +56,57 @@ function getOpportunityUniverse(mode: PortfolioMode): UniverseSpec[] {
       }));
 
   if (mode === "USD_STOCKS") {
-    return pick([
-      "NVDA", "META", "GOOGL", "AAPL", "MSFT", "AMZN", "TSLA", "AMD",
-      "AVGO", "MU", "PLTR", "MELI", "NFLX", "MRNA", "RKLB", "ASTS",
-      "COIN", "SPY", "QQQ", "JPM",
-    ]);
+    return pick(
+      [
+        "NVDA", "META", "GOOGL", "AAPL", "MSFT", "AMZN", "TSLA", "AMD",
+        "AVGO", "MU", "PLTR", "MELI", "NFLX", "MRNA", "RKLB", "ASTS",
+        "LLY", "KO", "JPM", "SPY", "QQQ",
+      ],
+      true,
+    );
   }
 
-  if (mode === "USD_GLOBAL") {
-    return pick([
+  if (mode === "CEDEARS_ARS") {
+    const cedearOrder = [
+      "NVDA.CEDEAR", "META.CEDEAR", "GOOGL.CEDEAR", "AAPL.CEDEAR",
+      "MSFT.CEDEAR", "AMZN.CEDEAR", "TSLA.CEDEAR", "MELI.CEDEAR",
+      "AMD.CEDEAR", "AVGO.CEDEAR", "PLTR.CEDEAR", "NFLX.CEDEAR",
+      "KO.CEDEAR", "JPM.CEDEAR", "V.CEDEAR", "BABA.CEDEAR",
+      "SPY.CEDEAR", "QQQ.CEDEAR",
+    ];
+    const picked = pick(cedearOrder, true);
+    if (picked.length > 0) return picked;
+
+    return DEFAULT_ASSETS.filter((a) => {
+      if (a.market !== "CEDEAR") return false;
+      const base = (a.baseSymbol || a.symbol.replace(/\.CEDEAR$/i, "")).toUpperCase();
+      return !CRYPTO_PROXY_BASES.has(base);
+    })
+      .slice(0, 18)
+      .map((a) => ({
+        symbol: a.symbol,
+        displayName: a.displayName,
+        market: a.market,
+        baseSymbol: a.baseSymbol,
+        cedearRatio: a.cedearRatio,
+      }));
+  }
+
+  // USD_GLOBAL — Crypto + Crypto Proxies + Top US Tech
+  return pick(
+    [
       "BTCUSDT", "ETHUSDT", "SOLUSDT", "BNBUSDT", "XRPUSDT",
-      "NVDA", "META", "GOOGL", "AAPL", "MSFT", "AMZN", "TSLA",
-      "AMD", "AVGO", "MU", "PLTR", "MELI", "SPY", "QQQ",
-    ]);
-  }
-
-  // CEDEARS_ARS — Top 18 Argentine CEDEARs
-  const cedearOrder = [
-    "NVDA.CEDEAR", "META.CEDEAR", "GOOGL.CEDEAR", "AAPL.CEDEAR",
-    "MSFT.CEDEAR", "AMZN.CEDEAR", "TSLA.CEDEAR", "MELI.CEDEAR",
-    "AMD.CEDEAR", "AVGO.CEDEAR", "PLTR.CEDEAR", "NFLX.CEDEAR",
-    "COIN.CEDEAR", "KO.CEDEAR", "JPM.CEDEAR", "SPY.CEDEAR",
-    "QQQ.CEDEAR", "BABA.CEDEAR",
-  ];
-  const picked = pick(cedearOrder);
-  if (picked.length > 0) return picked;
-
-  return DEFAULT_ASSETS.filter((a) => a.market === "CEDEAR")
-    .slice(0, 18)
-    .map((a) => ({
-      symbol: a.symbol,
-      displayName: a.displayName,
-      market: a.market,
-      baseSymbol: a.baseSymbol,
-      cedearRatio: a.cedearRatio,
-    }));
+      "COIN", "MSTR", "NVDA", "META", "GOOGL", "AAPL", "MSFT",
+      "AMZN", "TSLA", "AMD", "AVGO", "PLTR", "MELI", "SPY", "QQQ",
+    ],
+    false,
+  );
 }
 
 interface UniverseCacheEntry {
   fetchedAt: number;
   assets: OpportunityAssetInput[];
-  opportunities: DetectedMacroOpportunity[];
+  signals: DailyAssetSignal[];
 }
 const universeCache = new Map<string, UniverseCacheEntry>();
 const CACHE_TTL_MS = 15 * 60_000;
@@ -116,12 +134,12 @@ export async function POST(req: NextRequest) {
       tranchePct,
       minOpportunityScore,
       maxTranchesPerAsset,
-      feeBuyPct,
+      feePerSidePct,
       forceRefresh,
     } = parsed.data;
 
     const universe = getOpportunityUniverse(mode);
-    const cacheKey = `opp-portfolio:v2:${mode}`;
+    const cacheKey = `opp-portfolio:v3:${mode}`;
 
     const cclQuote = await getCclRate().catch(() => null);
     const cclRate = cclQuote?.venta ?? 1250;
@@ -132,16 +150,16 @@ export async function POST(req: NextRequest) {
     }
 
     let assetsData: OpportunityAssetInput[];
-    let allOpportunities: DetectedMacroOpportunity[];
+    let allSignals: DailyAssetSignal[];
     let fromCache = false;
 
     if (cached) {
       assetsData = cached.assets;
-      allOpportunities = cached.opportunities;
+      allSignals = cached.signals;
       fromCache = true;
     } else {
       assetsData = [];
-      allOpportunities = [];
+      allSignals = [];
       const BATCH_SIZE = 7;
 
       for (let i = 0; i < universe.length; i += BATCH_SIZE) {
@@ -167,21 +185,19 @@ export async function POST(req: NextRequest) {
               dailyCandles,
             };
 
-            // Pre-scan down to score >= 48 so user can adjust strictness instantly from cache
-            const opps = scanMacroOpportunitiesForAsset(assetInput, {
+            const signals = scanMacroSignalsForAsset(assetInput, {
               lookbackDays: 375,
-              minScore: 48,
-              cooldownDays: 22,
+              minBuyScore: 48,
             });
 
-            return { assetInput, opps };
+            return { assetInput, signals };
           }),
         );
 
         for (const r of settled) {
           if (r.status === "fulfilled" && r.value) {
             assetsData.push(r.value.assetInput);
-            allOpportunities.push(...r.value.opps);
+            allSignals.push(...r.value.signals);
           }
         }
       }
@@ -189,21 +205,21 @@ export async function POST(req: NextRequest) {
       universeCache.set(cacheKey, {
         fetchedAt: Date.now(),
         assets: assetsData,
-        opportunities: allOpportunities,
+        signals: allSignals,
       });
     }
 
-    const effectiveFeePct = feeBuyPct ?? (mode === "CEDEARS_ARS" ? 0.5 : 0.1);
+    const effectiveFeePct = feePerSidePct ?? (mode === "CEDEARS_ARS" ? 0.5 : 0.1);
 
-    const periods = runOpportunityPortfolioSimulation(assetsData, allOpportunities, {
+    const periods = runOpportunityPortfolioSimulation(assetsData, allSignals, {
       mode,
       initialCapital,
       cclRate,
       tranchePct,
       minOpportunityScore,
       maxTranchesPerAsset,
-      cooldownDaysPerAsset: 28,
-      feeBuyPct: effectiveFeePct,
+      cooldownDaysPerAsset: 25,
+      feePerSidePct: effectiveFeePct,
     });
 
     return NextResponse.json(
@@ -216,7 +232,7 @@ export async function POST(req: NextRequest) {
         tranchePct,
         minOpportunityScore,
         maxTranchesPerAsset,
-        feeBuyPct: effectiveFeePct,
+        feePerSidePct: effectiveFeePct,
         assetsEvaluated: assetsData.map((a) => a.symbol),
         cached: fromCache,
         simulatedAt: new Date().toISOString(),

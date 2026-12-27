@@ -15,7 +15,7 @@ import {
   evaluateEquityInvestment,
   runOpportunityPortfolioSimulation,
   runWalkForwardBacktest,
-  scanMacroOpportunitiesForAsset,
+  scanMacroSignalsForAsset,
 } from "../index";
 import { evaluateConfluenceSignal } from "../signals";
 
@@ -372,33 +372,33 @@ describe("Quant Indicators & Smart Money (SMC) Engine", () => {
       dailyCandles,
     };
 
-    const opps = scanMacroOpportunitiesForAsset(assetInput, {
+    const signals = scanMacroSignalsForAsset(assetInput, {
       lookbackDays: 365,
-      minScore: 55,
-      cooldownDays: 25,
+      minBuyScore: 55,
       nowSec: now,
     });
 
-    expect(opps.length).toBeGreaterThanOrEqual(1);
-    expect(opps[0].buyPriceUsd).toBeLessThan(145);
+    const buys = signals.filter((s) => s.action === "COMPRA");
+    expect(buys.length).toBeGreaterThanOrEqual(1);
+    expect(buys[0].priceUsd).toBeLessThan(145);
 
-    const periods = runOpportunityPortfolioSimulation([assetInput], opps, {
+    const periods = runOpportunityPortfolioSimulation([assetInput], signals, {
       mode: "CEDEARS_ARS",
       initialCapital: 10_000_000,
       cclRate: 1200,
       tranchePct: 20,
       minOpportunityScore: 55,
-      feeBuyPct: 0.5,
+      feePerSidePct: 0.5,
       nowSec: now,
     });
 
     expect(periods).toHaveLength(5);
     const p365 = periods.find((p) => p.key === "365d")!;
     expect(p365.currency).toBe("ARS");
-    expect(p365.opportunitiesCaptured).toBeGreaterThanOrEqual(1);
+    expect(p365.totalOperations).toBeGreaterThanOrEqual(1);
     expect(p365.cashRemaining).toBeGreaterThan(0); // Did NOT deploy 100% blindly on day 1
-    expect(p365.finalValue).toBeGreaterThan(10_000_000); // Held NVDA through the rally!
-    expect(p365.lots[0].status).toBe("MANTENIENDO");
-    expect(p365.lots[0].pnlPct).toBeGreaterThan(15);
+    expect(p365.finalValue).toBeGreaterThan(10_000_000); // Captured NVDA recovery!
+    const allOps = [...p365.openPositions, ...p365.closedPositions];
+    expect(allOps[0].pnlPct).toBeGreaterThan(15);
   });
 });
