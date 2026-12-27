@@ -104,7 +104,6 @@ export function MarketsTerminal() {
     wma200: true,
     levels: true,
     volumeProfile: true,
-    smcZones: true,
     signalLevels: true,
     rsi14: true,
   });
@@ -797,7 +796,6 @@ export function MarketsTerminal() {
                   { key: "wma200", label: "WMA 200", dot: "bg-purple-500" },
                   { key: "levels", label: "S/R", dot: "bg-emerald-500" },
                   { key: "volumeProfile", label: "Volume Profile", dot: "bg-orange-500" },
-                  { key: "smcZones", label: "SMC (FVG)", dot: "bg-violet-500" },
                   { key: "signalLevels", label: "TP/SL", dot: "bg-amber-400" },
                   { key: "rsi14", label: "RSI", dot: "bg-teal-500" },
                 ] as const

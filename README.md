@@ -52,7 +52,7 @@ Aplicación web full-stack de análisis financiero en tiempo real diseñada con 
 ### 2. Gráficos TradingView + Motor Cuantitativo & Smart Money (SMC)
 - Implementado en TypeScript puro y cubierto con **19 tests unitarios en Vitest** (`src/lib/quant/` y `src/lib/news/`):
   - **Tendencia:** `EMA 50`, `EMA 200` y `WMA 200`
-  - **Smart Money Concepts (`smc.ts`):** detección y visualización en vivo de zonas **FVG** (*Fair Value Gaps*), **IFVG** (*Inversion Fair Value Gaps*), **BOS** (*Break of Structure*), **CHoCH** (*Change of Character*), **Liquidity Sweeps** y patrones institucionales de vela
+  - **Smart Money Concepts (`smc.ts`):** detección algorítmica de **BOS** (*Break of Structure*), **CHoCH** (*Change of Character*), **FVG** / **IFVG**, **Liquidity Sweeps** y patrones institucionales de vela para filtrar entradas de alta precisión
   - **Momentum y Fuerza:** **RSI (14)** de Wilder en subpanel sincronizado, **MACD (12, 26, 9)**, **ADX (14)** y volumen relativo institucional
   - **Volume Profile (VPVR):** histograma horizontal translúcido alineado al precio, **POC** (*Point of Control*), **VAH** / **VAL** (70% Value Area) y nodos HVN/LVN
   - **Calendario Earnings & Macro (FED/CPI):** avisos automáticos en el gráfico antes de balances trimestrales o eventos críticos de la Reserva Federal.
@@ -61,7 +61,7 @@ Aplicación web full-stack de análisis financiero en tiempo real diseñada con 
 ### 3. Dos Motores Separados + Simulador de Backtesting Walk-Forward (`/backtest`)
 - **Futuros Perpetuos (Crypto & Acciones):** motor táctico SMC (`≥ 82/100`) con **filtro anti-contradicción con líder (`BTCUSDT` / `SPY-PERP`)**, **invalidación automática en cierre de vela** y **auto-cierre `reduceOnly` en Bybit** si seguiste una señal que luego se invalida.
 - **Acciones Reales & CEDEARs:** motor Macro Diario/Semanal (`equity-investment.ts`) que evalúa valuación en rango de **52 semanas**, grandes soportes/resistencias macro y propone **rangos concretos de compra/venta** en USD y ARS con tesis redactada en español.
-- **Simulador de Backtesting (`/backtest`):** evalúa el motor SMC barra por barra sobre historia real sin *look-ahead bias*, generando **Curva de Capital (Equity Curve)**, Win Rate, Profit Factor, Max Drawdown y detalle de operaciones.
+- **Ranking Top Win Rate (Futuros) & Simulador Backtest (`/backtest`):** escanea automáticamente los futuros perpetuos (Crypto y Acciones) en `15m`, `1h` y `4h` para rankear los combos con mayor tasa de aciertos (ej. `NVDA-PERP 1h`, `META-PERP 15m`), y permite simular cualquier activo barra por barra sin *look-ahead bias* con **Curva de Capital (Equity Curve)**, Win Rate, Profit Factor y Max Drawdown.
 
 ### 4. Ejecución Selectiva 1-Clic, Seguimiento Bybit, Calculadora de Riesgo & Alertas de Precio (`/trades`)
 - Integración firmada con **HMAC-SHA256** (`src/lib/bybit/client.ts`) compatible con **Mainnet** y **Testnet (Demo)**.
