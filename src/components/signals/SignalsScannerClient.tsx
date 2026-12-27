@@ -90,7 +90,9 @@ export function SignalsScannerClient() {
 
   const [loading, setLoading] = useState(false);
   const [tracking, setTracking] = useState(false);
+  const [syncingCloud, setSyncingCloud] = useState(false);
   const [summary, setSummary] = useState<string | null>(null);
+  const cloudSyncTriggeredRef = React.useRef(false);
 
   const loadEmittedAndOrders = useCallback(async () => {
     try {
@@ -105,6 +107,27 @@ export function SignalsScannerClient() {
       if (sigRes.ok) {
         const sJson = await sigRes.json();
         setEmittedSignals((sJson?.signals ?? []) as EmittedSignalDTO[]);
+
+        // On serverless DEMO_MODE (Vercel), trigger 1 silent fresh sync when signals are stale (>12m)
+        if (sJson?.staleDemoSync && !cloudSyncTriggeredRef.current) {
+          cloudSyncTriggeredRef.current = true;
+          setSyncingCloud(true);
+          fetch("/api/cron/sync", { method: "POST" })
+            .then((r) => (r.ok ? r.json() : null))
+            .then(async (syncData) => {
+              if (syncData && !syncData.skipped) {
+                const freshRes = await fetch(`/api/signals?${qs.toString()}`, {
+                  cache: "no-store",
+                });
+                if (freshRes.ok) {
+                  const freshJson = await freshRes.json();
+                  setEmittedSignals((freshJson?.signals ?? []) as EmittedSignalDTO[]);
+                }
+              }
+            })
+            .catch(() => {})
+            .finally(() => setSyncingCloud(false));
+        }
       }
       if (ordRes.ok) {
         const oJson = await ordRes.json();
@@ -362,8 +385,14 @@ export function SignalsScannerClient() {
                   <Bell className="h-4 w-4" />
                 </div>
                 <div>
-                  <h2 className="text-sm font-bold text-main">
+                  <h2 className="flex items-center gap-2 text-sm font-bold text-main">
                     Alertas Activas de Futuros ({futuresActiveSignals.length})
+                    {syncingCloud && (
+                      <span className="inline-flex items-center gap-1 rounded-full bg-amber-400/15 px-2 py-0.5 text-[10px] font-semibold text-amber-400">
+                        <Loader2 className="h-3 w-3 animate-spin" />
+                        Actualizando señales en vivo...
+                      </span>
+                    )}
                   </h2>
                   <p className="text-[11px] text-muted">
                     Señales tácticas SMC (&ge;82/100) en Crypto y Futuros de Acciones (NVDA, TSLA, AAPL, GOOGL, SPY, etc.) con auto-cierre por invalidación en Bybit.

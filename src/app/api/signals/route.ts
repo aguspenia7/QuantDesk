@@ -1,11 +1,32 @@
 import { NextRequest, NextResponse } from "next/server";
 import { ensureSqliteWal, prisma } from "@/lib/db";
+import { isDemoMode } from "@/lib/demo";
 import { getSchedulerStatus } from "@/lib/engine/scheduler";
+import { isCloudSyncStale } from "@/lib/engine/cloud-sync";
 
 export const dynamic = "force-dynamic";
 
+let lastDemoHygieneMs = 0;
+
 export async function GET(req: NextRequest) {
   await ensureSqliteWal();
+
+  // Fast hygiene in DEMO_MODE (Vercel): purge legacy <82 active signals & align threshold
+  if (isDemoMode() && Date.now() - lastDemoHygieneMs > 5 * 60_000) {
+    lastDemoHygieneMs = Date.now();
+    await prisma.appConfig
+      .updateMany({
+        where: { id: "default", minConfluenceScore: { lt: 82 } },
+        data: { minConfluenceScore: 82 },
+      })
+      .catch(() => {});
+    await prisma.signal
+      .updateMany({
+        where: { status: "ACTIVE", score: { lt: 82 } },
+        data: { status: "CANCELLED", closedAt: new Date() },
+      })
+      .catch(() => {});
+  }
 
   const params = req.nextUrl.searchParams;
   const market = params.get("market");
@@ -152,6 +173,7 @@ export async function GET(req: NextRequest) {
         byMarket,
       },
       scheduler: getSchedulerStatus(),
+      staleDemoSync: isDemoMode() && isCloudSyncStale(12 * 60_000),
       signals,
     },
     { headers: { "Cache-Control": "no-store" } },

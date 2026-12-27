@@ -49,6 +49,8 @@ export interface ScanOptions {
   minScoreOverride?: number;
   persistSignals?: boolean;
   silent?: boolean;
+  /** Limits scan to top liquid futures & equities so serverless cloud runs complete < 6s */
+  prioritySymbolsOnly?: boolean;
 }
 
 export interface ScanResult {
@@ -103,10 +105,22 @@ export async function scanMarketsForSignals(
     orderBy: [{ market: "asc" }, { symbol: "asc" }],
   });
 
+  const PRIORITY_SCAN_SYMBOLS = new Set([
+    "BTCUSDT", "ETHUSDT", "SOLUSDT", "BNBUSDT", "XRPUSDT", "DOGEUSDT",
+    "NVDA-PERP", "TSLA-PERP", "META-PERP", "AAPL-PERP", "MSFT-PERP",
+    "AMZN-PERP", "GOOGL-PERP", "AMD-PERP", "PLTR-PERP", "MU-PERP",
+    "SPY-PERP", "QQQ-PERP",
+    "NVDA", "META", "GOOGL", "AAPL", "MSFT", "AMZN", "TSLA", "SPY", "QQQ",
+  ]);
+
+  const scopedAssets = options.prioritySymbolsOnly
+    ? rawAssets.filter((a) => PRIORITY_SCAN_SYMBOLS.has(a.symbol))
+    : rawAssets;
+
   // Separate TWO worlds cleanly:
   // 1) Tactical Futures (CRYPTO + STOCK_FUTURES): SMC >80 on intraday/swing timeframes (1m..1d)
   // 2) Real Equities Investment (USA + CEDEAR): Deep Macro Daily/Weekly engine ONLY (never 5m/15m noise!)
-  const futuresAssets = rawAssets
+  const futuresAssets = scopedAssets
     .filter((a) => a.market === "CRYPTO" || a.market === "STOCK_FUTURES")
     .sort((a, b) => {
       const prio = (sym: string) =>
@@ -114,7 +128,7 @@ export async function scanMarketsForSignals(
       return prio(a.symbol) - prio(b.symbol);
     });
 
-  const realEquityAssets = rawAssets.filter(
+  const realEquityAssets = scopedAssets.filter(
     (a) => a.market === "USA" || a.market === "CEDEAR",
   );
 
