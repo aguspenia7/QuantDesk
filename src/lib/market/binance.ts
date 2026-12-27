@@ -260,3 +260,86 @@ export async function fetchBinanceCandles(
   candleCache.set(cacheKey, candles, ttl);
   return candles;
 }
+
+const deepCandleCache = new TtlCache<Candle[]>("binance-deep-candles", 15 * 60_000);
+
+/**
+ * Paginates Binance `/api/v3/klines` backwards using `endTime` to fetch
+ * 2,000-3,000+ historical candles for statistically significant backtesting.
+ */
+export async function fetchBinanceDeepCandles(
+  symbol: string,
+  timeframe: Timeframe,
+  totalBars = 2400,
+): Promise<Candle[]> {
+  const clean = symbol.trim().toUpperCase();
+  const cappedBars = Math.max(500, Math.min(3500, totalBars));
+  const cacheKey = `deep:${clean}:${timeframe}:${cappedBars}`;
+  const cached = deepCandleCache.get(cacheKey);
+  if (cached) return cached;
+
+  const pageSize = 1000;
+  const maxPages = Math.ceil(cappedBars / pageSize);
+  const allRows: RawBinanceKline[] = [];
+  let endTimeMs: number | undefined;
+
+  try {
+    for (let page = 0; page < maxPages; page++) {
+      const remaining = cappedBars - allRows.length;
+      const limit = Math.min(pageSize, remaining);
+      if (limit <= 0) break;
+
+      const endParam = endTimeMs !== undefined ? `&endTime=${endTimeMs}` : "";
+      const rows = await fetchBinanceJson<RawBinanceKline[]>(
+        `/api/v3/klines?symbol=${encodeURIComponent(clean)}&interval=${timeframe}&limit=${limit}${endParam}`,
+        9_000,
+      );
+
+      if (!rows || rows.length === 0) break;
+      allRows.unshift(...rows);
+
+      const earliestOpenMs = Number(rows[0][0]);
+      if (!Number.isFinite(earliestOpenMs) || rows.length < limit) break;
+      endTimeMs = earliestOpenMs - 1;
+    }
+
+    const candles: Candle[] = [];
+    let prevTime = -1;
+    for (const row of allRows) {
+      const time = Math.floor(Number(row[0]) / 1000);
+      const open = Number(row[1]);
+      const high = Number(row[2]);
+      const low = Number(row[3]);
+      const close = Number(row[4]);
+      const volume = Number(row[5]);
+      if (
+        !Number.isFinite(time) ||
+        !Number.isFinite(open) ||
+        !Number.isFinite(high) ||
+        !Number.isFinite(low) ||
+        !Number.isFinite(close) ||
+        time <= prevTime
+      ) {
+        continue;
+      }
+      prevTime = time;
+      candles.push({
+        time,
+        open,
+        high,
+        low,
+        close,
+        volume: Number.isFinite(volume) ? volume : 0,
+      });
+    }
+
+    if (candles.length > 0) {
+      deepCandleCache.set(cacheKey, candles, 15 * 60_000);
+      return candles;
+    }
+  } catch {
+    // Fall back to standard single-page fetch
+  }
+
+  return fetchBinanceCandles(clean, timeframe, Math.min(1000, cappedBars));
+}

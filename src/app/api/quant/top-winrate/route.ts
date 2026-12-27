@@ -2,9 +2,9 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { ensureSqliteWal, prisma } from "@/lib/db";
 import { isDemoMode } from "@/lib/demo";
-import { fetchBinanceCandles } from "@/lib/market/binance";
+import { fetchBinanceDeepCandles } from "@/lib/market/binance";
 import { DEFAULT_ASSETS } from "@/lib/market/default-assets";
-import { fetchYahooCandles } from "@/lib/market/yahoo";
+import { fetchYahooDeepCandles } from "@/lib/market/yahoo";
 import { runWalkForwardBacktest } from "@/lib/quant/backtest";
 import { MarketType, Timeframe } from "@/lib/types";
 
@@ -16,25 +16,30 @@ export interface TopWinRateEntry {
   market: "CRYPTO" | "STOCK_FUTURES";
   timeframe: Timeframe;
   winRate: number;
+  wilsonWinRate: number;
+  sampleQuality: "ALTA" | "MEDIA" | "BAJA";
   overallPositiveRate: number;
   profitFactor: number;
   totalReturnPct: number;
   maxDrawdownPct: number;
   totalTrades: number;
+  resolvedTrades: number;
   wins: number;
   losses: number;
   invalidated: number;
   bestTradePct: number;
   barsTested: number;
+  periodDays: number;
 }
 
 const requestSchema = z.object({
   marketFilter: z.enum(["ALL", "CRYPTO", "STOCK_FUTURES"]).default("ALL"),
   timeframes: z.array(z.enum(["15m", "1h", "4h"])).min(1).default(["15m", "1h", "4h"]),
-  minScore: z.number().min(60).max(95).default(78),
+  minScore: z.number().min(60).max(95).default(74),
   defaultRiskReward: z.number().min(1.2).max(4).default(1.8),
-  minTrades: z.number().int().min(1).max(10).default(2),
-  enableInvalidation: z.boolean().default(true),
+  minTrades: z.number().int().min(3).max(80).default(15),
+  sortBy: z.enum(["WILSON", "WIN_RATE", "PROFIT_FACTOR"]).default("WILSON"),
+  enableInvalidation: z.boolean().default(false),
   forceRefresh: z.boolean().default(false),
 });
 
@@ -45,7 +50,7 @@ interface CachedRank {
   entries: TopWinRateEntry[];
 }
 const rankCache = new Map<string, CachedRank>();
-const CACHE_TTL_MS = 10 * 60_000;
+const CACHE_TTL_MS = 12 * 60_000;
 
 export async function POST(req: NextRequest) {
   try {
@@ -70,11 +75,12 @@ export async function POST(req: NextRequest) {
       minScore,
       defaultRiskReward,
       minTrades,
+      sortBy,
       enableInvalidation,
       forceRefresh,
     } = parsed.data;
 
-    const cacheKey = `${marketFilter}:${[...timeframes].sort().join(",")}:${minScore}:${defaultRiskReward}:${minTrades}:${enableInvalidation}`;
+    const cacheKey = `v2:${marketFilter}:${[...timeframes].sort().join(",")}:${minScore}:${defaultRiskReward}:${minTrades}:${sortBy}:${enableInvalidation}`;
     const cached = rankCache.get(cacheKey);
     if (!forceRefresh && cached && Date.now() - cached.fetchedAt < CACHE_TTL_MS) {
       return NextResponse.json(
@@ -107,27 +113,44 @@ export async function POST(req: NextRequest) {
       });
     }
 
-    const targetAssets = allAssets
-      .filter((a) => {
-        if (marketFilter === "CRYPTO") return a.market === "CRYPTO";
-        if (marketFilter === "STOCK_FUTURES") return a.market === "STOCK_FUTURES";
-        return a.market === "CRYPTO" || a.market === "STOCK_FUTURES";
-      })
-      // Keep top 28 most liquid futures so multi-timeframe scan completes in ~4-7s
-      .slice(0, 28);
+    // Prioritize Crypto + top high-liquidity Stock Perpetuals (up to 24 assets)
+    const PRIORITY_SYMBOLS = new Set([
+      "BTCUSDT", "ETHUSDT", "SOLUSDT", "BNBUSDT", "XRPUSDT", "DOGEUSDT",
+      "NVDA-PERP", "TSLA-PERP", "META-PERP", "AAPL-PERP", "MSFT-PERP",
+      "AMZN-PERP", "GOOGL-PERP", "AMD-PERP", "PLTR-PERP", "COIN-PERP",
+      "MSTR-PERP", "MU-PERP", "MRNA-PERP", "NBIS-PERP", "IREN-PERP",
+      "ASTS-PERP", "RKLB-PERP", "SPY-PERP", "QQQ-PERP", "NFLX-PERP",
+      "AVGO-PERP", "HOOD-PERP", "SOFI-PERP",
+    ]);
 
+    const filtered = allAssets.filter((a) => {
+      if (marketFilter === "CRYPTO") return a.market === "CRYPTO";
+      if (marketFilter === "STOCK_FUTURES") return a.market === "STOCK_FUTURES";
+      return a.market === "CRYPTO" || a.market === "STOCK_FUTURES";
+    });
+
+    const targetAssets = filtered
+      .sort((a, b) => {
+        const aPrio = PRIORITY_SYMBOLS.has(a.symbol) ? 0 : 1;
+        const bPrio = PRIORITY_SYMBOLS.has(b.symbol) ? 0 : 1;
+        if (aPrio !== bPrio) return aPrio - bPrio;
+        return a.symbol.localeCompare(b.symbol);
+      })
+      .slice(0, 22);
+
+    // Order tasks by asset first so Yahoo 60m/2y cache is immediately reused between 1h & 4h
     const tasks: Array<{
       asset: (typeof targetAssets)[number];
       tf: Timeframe;
     }> = [];
-    for (const tf of timeframes) {
-      for (const asset of targetAssets) {
+    for (const asset of targetAssets) {
+      for (const tf of timeframes) {
         tasks.push({ asset, tf });
       }
     }
 
     const entries: TopWinRateEntry[] = [];
-    const BATCH_SIZE = 8;
+    const BATCH_SIZE = 6;
 
     for (let i = 0; i < tasks.length; i += BATCH_SIZE) {
       const batch = tasks.slice(i, i + BATCH_SIZE);
@@ -136,14 +159,17 @@ export async function POST(req: NextRequest) {
           const market = asset.market as MarketType;
           const candles =
             market === "CRYPTO"
-              ? await fetchBinanceCandles(asset.symbol, tf, 360)
-              : await fetchYahooCandles(
+              ? await fetchBinanceDeepCandles(
+                  asset.symbol,
+                  tf,
+                  tf === "15m" ? 3000 : tf === "1h" ? 2800 : 2000,
+                )
+              : await fetchYahooDeepCandles(
                   asset.baseSymbol || asset.symbol.replace(/-PERP$/, ""),
                   tf,
-                  360,
                 );
 
-          if (!candles || candles.length < 110) return null;
+          if (!candles || candles.length < 220) return null;
 
           const bt = runWalkForwardBacktest(candles, asset.symbol, market, tf, {
             initialCapital: 1000,
@@ -151,12 +177,17 @@ export async function POST(req: NextRequest) {
             minScore,
             defaultRiskReward,
             enableInvalidation,
-            maxEvalBars: 160,
+            maxEvalBars: 2800,
+            entryStep: 1,
           });
 
-          const resolved = bt.wins + bt.losses;
-          const totalRelevant = resolved > 0 ? resolved : bt.totalTrades;
-          if (bt.totalTrades < minTrades || totalRelevant < minTrades) return null;
+          const resolvedTrades = bt.wins + bt.losses;
+          const closedCount = bt.trades.filter((t) => t.outcome !== "OPEN_END").length;
+          const evaluatedSample = enableInvalidation ? closedCount : resolvedTrades;
+
+          if (evaluatedSample < minTrades) {
+            return null;
+          }
 
           return {
             symbol: asset.symbol,
@@ -164,16 +195,20 @@ export async function POST(req: NextRequest) {
             market: market as "CRYPTO" | "STOCK_FUTURES",
             timeframe: tf,
             winRate: bt.winRate,
+            wilsonWinRate: bt.wilsonWinRate,
+            sampleQuality: bt.sampleQuality,
             overallPositiveRate: bt.overallPositiveRate,
             profitFactor: bt.profitFactor,
             totalReturnPct: bt.totalReturnPct,
             maxDrawdownPct: bt.maxDrawdownPct,
             totalTrades: bt.totalTrades,
+            resolvedTrades,
             wins: bt.wins,
             losses: bt.losses,
             invalidated: bt.invalidated,
             bestTradePct: bt.bestTradePct,
             barsTested: bt.barsTested,
+            periodDays: bt.periodDays,
           } satisfies TopWinRateEntry;
         }),
       );
@@ -185,15 +220,25 @@ export async function POST(req: NextRequest) {
       }
     }
 
-    // Rank strictly by highest Win Rate first, then Profit Factor, then number of wins & net return
     entries.sort((a, b) => {
+      if (sortBy === "PROFIT_FACTOR") {
+        if (b.profitFactor !== a.profitFactor) return b.profitFactor - a.profitFactor;
+        if (b.wilsonWinRate !== a.wilsonWinRate) return b.wilsonWinRate - a.wilsonWinRate;
+        return b.totalTrades - a.totalTrades;
+      }
+      if (sortBy === "WIN_RATE") {
+        if (b.winRate !== a.winRate) return b.winRate - a.winRate;
+        if (b.totalTrades !== a.totalTrades) return b.totalTrades - a.totalTrades;
+        return b.profitFactor - a.profitFactor;
+      }
+      // Default "WILSON": statistically validated win rate (rewards high win rate + large sample)
+      if (b.wilsonWinRate !== a.wilsonWinRate) return b.wilsonWinRate - a.wilsonWinRate;
       if (b.winRate !== a.winRate) return b.winRate - a.winRate;
-      if (b.profitFactor !== a.profitFactor) return b.profitFactor - a.profitFactor;
-      if (b.wins !== a.wins) return b.wins - a.wins;
-      return b.totalReturnPct - a.totalReturnPct;
+      if (b.totalTrades !== a.totalTrades) return b.totalTrades - a.totalTrades;
+      return b.profitFactor - a.profitFactor;
     });
 
-    const topEntries = entries.slice(0, 40);
+    const topEntries = entries.slice(0, 45);
     rankCache.set(cacheKey, {
       key: cacheKey,
       fetchedAt: Date.now(),

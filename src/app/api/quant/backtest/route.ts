@@ -2,9 +2,9 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { ensureSqliteWal, prisma } from "@/lib/db";
 import { isDemoMode } from "@/lib/demo";
-import { fetchBinanceCandles } from "@/lib/market/binance";
+import { fetchBinanceDeepCandles } from "@/lib/market/binance";
 import { findDefaultAsset } from "@/lib/market/default-assets";
-import { fetchYahooCandles } from "@/lib/market/yahoo";
+import { fetchYahooDeepCandles } from "@/lib/market/yahoo";
 import { runWalkForwardBacktest } from "@/lib/quant/backtest";
 import { MarketType, Timeframe } from "@/lib/types";
 
@@ -70,11 +70,10 @@ export async function POST(req: NextRequest) {
     const tf = timeframe as Timeframe;
     const candles =
       market === "CRYPTO"
-        ? await fetchBinanceCandles(cleanSymbol, tf, 500)
-        : await fetchYahooCandles(
+        ? await fetchBinanceDeepCandles(cleanSymbol, tf, 2600)
+        : await fetchYahooDeepCandles(
             baseSymbol || cleanSymbol.replace(/(-PERP|\.CEDEAR)$/i, ""),
             tf,
-            500,
           );
 
     if (!candles || candles.length < 100) {
@@ -90,7 +89,8 @@ export async function POST(req: NextRequest) {
       minScore,
       defaultRiskReward,
       enableInvalidation,
-      maxEvalBars: 240,
+      maxEvalBars: 2800,
+      entryStep: 1,
     });
 
     return NextResponse.json(result, {

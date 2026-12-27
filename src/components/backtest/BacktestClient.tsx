@@ -53,7 +53,7 @@ export function BacktestClient() {
   const [timeframe, setTimeframe] = useState<(typeof BT_TIMEFRAMES)[number]>(initialTf);
   const [initialCapital, setInitialCapital] = useState(1000);
   const [riskPerTradePct, setRiskPerTradePct] = useState(2);
-  const [minScore, setMinScore] = useState(78);
+  const [minScore, setMinScore] = useState(76);
   const [defaultRiskReward, setDefaultRiskReward] = useState(1.8);
   const [enableInvalidation, setEnableInvalidation] = useState(true);
 
@@ -64,8 +64,10 @@ export function BacktestClient() {
   // --- TOP WIN RATE RANKING STATE ---
   const [rankMarket, setRankMarket] = useState<"ALL" | "CRYPTO" | "STOCK_FUTURES">("ALL");
   const [rankTfs, setRankTfs] = useState<Array<"15m" | "1h" | "4h">>(["15m", "1h", "4h"]);
-  const [rankMinScore, setRankMinScore] = useState(78);
-  const [rankMinTrades, setRankMinTrades] = useState(2);
+  const [rankMinScore, setRankMinScore] = useState(74);
+  const [rankMinTrades, setRankMinTrades] = useState(15);
+  const [rankSortBy, setRankSortBy] = useState<"WILSON" | "WIN_RATE" | "PROFIT_FACTOR">("WILSON");
+  const [rankInvalidation, setRankInvalidation] = useState(false);
   const [rankLoading, setRankLoading] = useState(false);
   const [rankError, setRankError] = useState<string | null>(null);
   const [rankEntries, setRankEntries] = useState<TopWinRateEntry[]>([]);
@@ -74,9 +76,16 @@ export function BacktestClient() {
   const chartContainerRef = useRef<HTMLDivElement | null>(null);
 
   const runSimulation = useCallback(
-    async (overrideSym?: string, overrideTf?: (typeof BT_TIMEFRAMES)[number]) => {
+    async (
+      overrideSym?: string,
+      overrideTf?: (typeof BT_TIMEFRAMES)[number],
+      overrideScore?: number,
+      overrideInvalidation?: boolean,
+    ) => {
       const targetSym = overrideSym ?? symbol;
       const targetTf = overrideTf ?? timeframe;
+      const targetScore = overrideScore ?? minScore;
+      const targetInv = overrideInvalidation ?? enableInvalidation;
       setRunning(true);
       setError(null);
       try {
@@ -88,9 +97,9 @@ export function BacktestClient() {
             timeframe: targetTf,
             initialCapital,
             riskPerTradePct,
-            minScore,
+            minScore: targetScore,
             defaultRiskReward,
-            enableInvalidation,
+            enableInvalidation: targetInv,
           }),
         });
         const json = await res.json();
@@ -124,7 +133,8 @@ export function BacktestClient() {
             minScore: rankMinScore,
             defaultRiskReward,
             minTrades: rankMinTrades,
-            enableInvalidation,
+            sortBy: rankSortBy,
+            enableInvalidation: rankInvalidation,
             forceRefresh,
           }),
         });
@@ -144,7 +154,7 @@ export function BacktestClient() {
         setRankLoading(false);
       }
     },
-    [rankMarket, rankTfs, rankMinScore, defaultRiskReward, rankMinTrades, enableInvalidation],
+    [rankMarket, rankTfs, rankMinScore, defaultRiskReward, rankMinTrades, rankSortBy, rankInvalidation],
   );
 
   useEffect(() => {
@@ -170,8 +180,9 @@ export function BacktestClient() {
     setSymbol(entry.symbol);
     setTimeframe(tf);
     setMinScore(rankMinScore);
+    setEnableInvalidation(rankInvalidation);
     setActiveTab("SINGLE");
-    void runSimulation(entry.symbol, tf);
+    void runSimulation(entry.symbol, tf, rankMinScore, rankInvalidation);
   };
 
   // Render interactive TradingView Lightweight Area Chart for Equity Curve
@@ -343,7 +354,29 @@ export function BacktestClient() {
 
                 <div>
                   <label className="mb-1.5 block text-[11px] font-semibold text-muted">
-                    Score mín. / Mín. trades
+                    Mín. operaciones (validez)
+                  </label>
+                  <div className="flex items-center gap-1.5">
+                    <div className="surface-subtle flex items-center gap-1 rounded-xl p-1 text-xs">
+                      {[10, 15, 25, 40].map((n) => (
+                        <button
+                          key={n}
+                          type="button"
+                          onClick={() => setRankMinTrades(n)}
+                          className={`rounded-lg px-2.5 py-1.5 font-mono font-bold transition ${
+                            rankMinTrades === n ? "btn-primary" : "text-muted hover:text-main"
+                          }`}
+                        >
+                          &ge;{n}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+
+                <div>
+                  <label className="mb-1.5 block text-[11px] font-semibold text-muted">
+                    Score mín. / Ordenar por
                   </label>
                   <div className="flex items-center gap-2">
                     <input
@@ -351,36 +384,50 @@ export function BacktestClient() {
                       min={65}
                       max={92}
                       value={rankMinScore}
-                      onChange={(e) => setRankMinScore(Number(e.target.value) || 78)}
-                      className="surface-input w-18 rounded-xl px-2.5 py-2 font-mono text-xs"
+                      onChange={(e) => setRankMinScore(Number(e.target.value) || 76)}
+                      className="surface-input w-16 rounded-xl px-2.5 py-2 font-mono text-xs"
                       title="Score mínimo de confluencia SMC"
                     />
-                    <input
-                      type="number"
-                      min={1}
-                      max={8}
-                      value={rankMinTrades}
-                      onChange={(e) => setRankMinTrades(Math.max(1, Number(e.target.value) || 2))}
-                      className="surface-input w-16 rounded-xl px-2.5 py-2 font-mono text-xs"
-                      title="Cantidad mínima de operaciones para entrar al ranking"
-                    />
+                    <select
+                      value={rankSortBy}
+                      onChange={(e) =>
+                        setRankSortBy(e.target.value as "WILSON" | "WIN_RATE" | "PROFIT_FACTOR")
+                      }
+                      className="surface-input rounded-xl px-2.5 py-2 text-xs font-semibold"
+                    >
+                      <option value="WILSON">Win Rate Validado (Muestra)</option>
+                      <option value="WIN_RATE">Win Rate Puro</option>
+                      <option value="PROFIT_FACTOR">Profit Factor</option>
+                    </select>
                   </div>
                 </div>
               </div>
 
-              <button
-                type="button"
-                onClick={() => void runRanking(true)}
-                disabled={rankLoading}
-                className="flex items-center gap-2 rounded-full bg-amber-400 px-5 py-2 text-xs font-bold text-zinc-950 transition hover:bg-amber-300 disabled:opacity-60"
-              >
-                {rankLoading ? (
-                  <Loader2 className="h-4 w-4 animate-spin" />
-                ) : (
-                  <RefreshCw className="h-3.5 w-3.5" />
-                )}
-                {rankLoading ? "Escaneando futuros..." : "Buscar Mayor Win Rate"}
-              </button>
+              <div className="flex flex-wrap items-center gap-3">
+                <label className="flex cursor-pointer items-center gap-1.5 text-[11px] text-body" title="Por defecto evalúa TP vs SL puros para no distorsionar el Win Rate">
+                  <input
+                    type="checkbox"
+                    checked={rankInvalidation}
+                    onChange={(e) => setRankInvalidation(e.target.checked)}
+                    className="h-3.5 w-3.5 accent-amber-400"
+                  />
+                  Incluir cierre por invalidación
+                </label>
+
+                <button
+                  type="button"
+                  onClick={() => void runRanking(true)}
+                  disabled={rankLoading}
+                  className="flex items-center gap-2 rounded-full bg-amber-400 px-5 py-2 text-xs font-bold text-zinc-950 transition hover:bg-amber-300 disabled:opacity-60"
+                >
+                  {rankLoading ? (
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                  ) : (
+                    <RefreshCw className="h-3.5 w-3.5" />
+                  )}
+                  {rankLoading ? "Escaneando futuros..." : "Buscar Mayor Win Rate"}
+                </button>
+              </div>
             </div>
           </section>
 
@@ -397,7 +444,7 @@ export function BacktestClient() {
                 Corriendo backtests walk-forward en Crypto y Futuros de Acciones...
               </p>
               <p className="mt-1 text-xs text-muted">
-                Evaluando {rankTfs.join(", ")} sobre datos históricos reales (tarda unos segundos).
+                Analizando hasta 2 años de historial (1.500 a 3.400 velas por activo) en {rankTfs.join(", ")} para validar muestras grandes (&ge;{rankMinTrades} operaciones).
               </p>
             </div>
           ) : rankEntries.length > 0 ? (
@@ -449,21 +496,27 @@ export function BacktestClient() {
                             <div className="text-2xl font-bold text-emerald-400">
                               {item.winRate.toFixed(1)}%
                             </div>
-                            <div className="text-[10px] text-muted">Win Rate</div>
+                            <div className="text-[10px] text-muted">
+                              Validado: <b className="text-body">{item.wilsonWinRate.toFixed(1)}%</b>
+                            </div>
                           </div>
                         </div>
 
                         <div className="surface-subtle mt-3 grid grid-cols-3 gap-2 rounded-xl p-2.5 font-mono text-[11px] tabular-nums">
                           <div>
-                            <div className="font-sans text-[10px] text-muted">Trades</div>
+                            <div className="font-sans text-[10px] text-muted">
+                              Muestra ({item.totalTrades} ops)
+                            </div>
                             <div className="font-bold text-main">
                               <span className="text-emerald-400">{item.wins}G</span> /{" "}
                               <span className="text-rose-400">{item.losses}P</span>
                             </div>
                           </div>
                           <div>
-                            <div className="font-sans text-[10px] text-muted">Profit Factor</div>
-                            <div className="font-bold text-amber-400">{item.profitFactor}</div>
+                            <div className="font-sans text-[10px] text-muted">Histórico</div>
+                            <div className="font-bold text-amber-400">
+                              {item.periodDays}d · PF {item.profitFactor}
+                            </div>
                           </div>
                           <div>
                             <div className="font-sans text-[10px] text-muted">Retorno</div>
@@ -522,8 +575,8 @@ export function BacktestClient() {
                         <th className="px-4 py-3">#</th>
                         <th className="px-3 py-3">Futuro</th>
                         <th className="px-3 py-3 text-center">Temporalidad</th>
-                        <th className="px-3 py-3">Win Rate</th>
-                        <th className="px-3 py-3 text-center">Ganadas / Perdidas</th>
+                        <th className="px-3 py-3">Win Rate (Validado)</th>
+                        <th className="px-3 py-3 text-center">Muestra (Ops · Período)</th>
                         <th className="px-3 py-3 text-right">Profit Factor</th>
                         <th className="px-3 py-3 text-right">Retorno Neto</th>
                         <th className="px-3 py-3 text-right">Max DD</th>
@@ -565,18 +618,23 @@ export function BacktestClient() {
                             </td>
                             <td className="px-3 py-3">
                               <div className="flex items-center gap-2.5">
-                                <span
-                                  className={`w-12 font-mono text-sm font-bold tabular-nums ${
-                                    row.winRate >= 70
-                                      ? "text-emerald-400"
-                                      : row.winRate >= 50
-                                        ? "text-amber-400"
-                                        : "text-rose-400"
-                                  }`}
-                                >
-                                  {row.winRate.toFixed(1)}%
-                                </span>
-                                <div className="hidden h-1.5 w-20 overflow-hidden rounded-full bg-zinc-800 sm:block">
+                                <div>
+                                  <span
+                                    className={`font-mono text-sm font-bold tabular-nums ${
+                                      row.winRate >= 70
+                                        ? "text-emerald-400"
+                                        : row.winRate >= 50
+                                          ? "text-amber-400"
+                                          : "text-rose-400"
+                                    }`}
+                                  >
+                                    {row.winRate.toFixed(1)}%
+                                  </span>
+                                  <div className="font-mono text-[10px] text-muted">
+                                    Wilson {row.wilsonWinRate.toFixed(1)}%
+                                  </div>
+                                </div>
+                                <div className="hidden h-1.5 w-16 overflow-hidden rounded-full bg-zinc-800 sm:block">
                                   <div
                                     className={`h-full rounded-full ${
                                       row.winRate >= 70
@@ -591,13 +649,30 @@ export function BacktestClient() {
                               </div>
                             </td>
                             <td className="px-3 py-3 text-center font-mono tabular-nums">
-                              <b className="text-emerald-400">{row.wins}G</b> /{" "}
-                              <b className="text-rose-400">{row.losses}P</b>
-                              {row.invalidated > 0 && (
-                                <span className="ml-1 text-[10px] text-orange-400">
-                                  ({row.invalidated} inv)
+                              <div className="flex items-center justify-center gap-1.5">
+                                <span className="font-bold text-main">{row.totalTrades} ops</span>
+                                <span
+                                  className={`rounded-full px-1.5 py-0.5 text-[9px] font-bold ${
+                                    row.sampleQuality === "ALTA"
+                                      ? "bg-emerald-500/15 text-emerald-400"
+                                      : row.sampleQuality === "MEDIA"
+                                        ? "bg-amber-500/15 text-amber-400"
+                                        : "bg-zinc-700/60 text-muted"
+                                  }`}
+                                >
+                                  {row.sampleQuality}
                                 </span>
-                              )}
+                              </div>
+                              <div className="mt-0.5 text-[10px] text-muted">
+                                <b className="text-emerald-400">{row.wins}G</b> /{" "}
+                                <b className="text-rose-400">{row.losses}P</b>
+                                {row.invalidated > 0 && (
+                                  <span className="ml-1 text-orange-400">
+                                    · {row.invalidated} inv
+                                  </span>
+                                )}
+                                <span className="ml-1">· {row.periodDays}d</span>
+                              </div>
                             </td>
                             <td className="px-3 py-3 text-right font-mono font-bold tabular-nums text-amber-400">
                               {row.profitFactor}
@@ -640,7 +715,7 @@ export function BacktestClient() {
             </>
           ) : (
             <div className="surface-card rounded-2xl px-6 py-14 text-center text-xs text-muted">
-              No hubo suficientes operaciones con Score &ge; {rankMinScore} y mínimo {rankMinTrades} trades. Probá bajar el score mínimo a 74 o mínimo de trades a 1 y tocar <b>Buscar Mayor Win Rate</b>.
+              No hubo combinaciones que superen &ge; {rankMinTrades} operaciones con Score &ge; {rankMinScore}. Probá bajar el mínimo de operaciones a <b>&ge;10</b> o el score mínimo a <b>72</b> y tocar <b>Buscar Mayor Win Rate</b>.
             </div>
           )}
         </div>
@@ -803,7 +878,7 @@ export function BacktestClient() {
                     {result.winRate.toFixed(1)}%
                   </div>
                   <div className="mt-1 text-[11px] text-muted">
-                    Positivas totales: {result.overallPositiveRate.toFixed(1)}%
+                    Validado Wilson: <b className="text-body">{result.wilsonWinRate.toFixed(1)}%</b> · {result.periodDays}d
                   </div>
                 </div>
 

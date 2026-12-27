@@ -308,3 +308,115 @@ export async function fetchYahooCandles(
 
   throw new Error(`No se pudieron obtener velas históricas de Yahoo Finance para ${clean}`);
 }
+
+const YAHOO_DEEP_PARAMS: Record<Timeframe, { interval: string; range: string; maxBars: number }> = {
+  "1m": { interval: "1m", range: "7d", maxBars: 2500 },
+  "5m": { interval: "5m", range: "60d", maxBars: 3500 },
+  "15m": { interval: "15m", range: "60d", maxBars: 2000 },
+  "1h": { interval: "60m", range: "2y", maxBars: 3500 },
+  "4h": { interval: "60m", range: "2y", maxBars: 1400 },
+  "1d": { interval: "1d", range: "5y", maxBars: 1500 },
+};
+
+const deepYahooCache = new TtlCache<Candle[]>("yahoo-deep-candles", 15 * 60_000);
+
+/**
+ * Fetches maximum free historical candles from Yahoo Finance for deep walk-forward
+ * backtesting (60d for 15m ≈ 1,550 bars; 2y for 1h ≈ 3,400 bars; 2y for 4h ≈ 1,000 bars).
+ * Reuses the raw `60m / 2y` response between `1h` and `4h` to halve HTTP traffic.
+ */
+export async function fetchYahooDeepCandles(
+  symbol: string,
+  timeframe: Timeframe,
+  maxBarsOverride?: number,
+): Promise<Candle[]> {
+  const clean = symbol.trim().toUpperCase();
+  const cfg = YAHOO_DEEP_PARAMS[timeframe];
+  const limit = maxBarsOverride ?? cfg.maxBars;
+
+  const finalCacheKey = `deep:${clean}:${timeframe}:${limit}`;
+  const cachedFinal = deepYahooCache.get(finalCacheKey);
+  if (cachedFinal) return cachedFinal;
+
+  // Shared raw key so 1h and 4h reuse the exact same `60m & range=2y` HTTP call
+  const rawKey = `raw:${clean}:${cfg.interval}:${cfg.range}`;
+  let rawCandles = deepYahooCache.get(rawKey);
+
+  if (!rawCandles) {
+    for (const host of YAHOO_HOSTS) {
+      try {
+        const url = `${host}/v8/finance/chart/${encodeURIComponent(clean)}?interval=${cfg.interval}&range=${cfg.range}&includePrePost=false`;
+        const res = await fetch(url, {
+          cache: "no-store",
+          headers: DEFAULT_HEADERS,
+          signal: AbortSignal.timeout(10_000),
+        });
+        if (!res.ok) continue;
+
+        const json = (await res.json()) as YahooChartResponse;
+        const item = json.chart?.result?.[0];
+        const timestamps = item?.timestamp ?? [];
+        const quote = item?.indicators?.quote?.[0];
+        if (!quote || timestamps.length === 0) continue;
+
+        const opens = quote.open ?? [];
+        const highs = quote.high ?? [];
+        const lows = quote.low ?? [];
+        const closes = quote.close ?? [];
+        const volumes = quote.volume ?? [];
+
+        const parsed: Candle[] = [];
+        let prevTime = -1;
+        for (let i = 0; i < timestamps.length; i++) {
+          const time = timestamps[i];
+          const open = opens[i];
+          const high = highs[i];
+          const low = lows[i];
+          const close = closes[i];
+          const volume = volumes[i];
+          if (
+            typeof time !== "number" ||
+            typeof open !== "number" ||
+            typeof high !== "number" ||
+            typeof low !== "number" ||
+            typeof close !== "number" ||
+            !Number.isFinite(open) ||
+            !Number.isFinite(high) ||
+            !Number.isFinite(low) ||
+            !Number.isFinite(close) ||
+            time <= prevTime
+          ) {
+            continue;
+          }
+          prevTime = time;
+          parsed.push({
+            time,
+            open,
+            high,
+            low,
+            close,
+            volume: typeof volume === "number" && Number.isFinite(volume) ? volume : 0,
+          });
+        }
+
+        if (parsed.length > 0) {
+          rawCandles = parsed;
+          deepYahooCache.set(rawKey, rawCandles, 15 * 60_000);
+          break;
+        }
+      } catch {
+        // Try next host
+      }
+    }
+  }
+
+  if (!rawCandles || rawCandles.length === 0) {
+    return fetchYahooCandles(clean, timeframe, limit);
+  }
+
+  const processed =
+    timeframe === "4h" ? aggregateCandlesTo4h(rawCandles) : rawCandles;
+  const sliced = processed.slice(-limit);
+  deepYahooCache.set(finalCacheKey, sliced, 15 * 60_000);
+  return sliced;
+}

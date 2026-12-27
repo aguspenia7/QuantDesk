@@ -8,8 +8,10 @@ export interface BacktestOptions {
   minScore?: number;
   defaultRiskReward?: number;
   enableInvalidation?: boolean;
-  /** Cap how many recent candles to simulate (keeps execution snappy < 1.5s) */
+  /** Cap how many recent candles to simulate (default 2500 for deep statistical samples) */
   maxEvalBars?: number;
+  /** Evaluate new entries every N bars when flat (1 = every bar; SL/TP always checked every bar) */
+  entryStep?: number;
 }
 
 export interface BacktestTrade {
@@ -36,6 +38,7 @@ export interface BacktestResult {
   market: MarketType;
   timeframe: Timeframe;
   barsTested: number;
+  periodDays: number;
   fromTime: number;
   toTime: number;
   initialCapital: number;
@@ -47,6 +50,8 @@ export interface BacktestResult {
   losses: number;
   invalidated: number;
   winRate: number; // WON / (WON + LOST) or overall positive rate
+  wilsonWinRate: number; // 90% CI Wilson Lower Bound (penalizes tiny trade counts)
+  sampleQuality: "ALTA" | "MEDIA" | "BAJA";
   overallPositiveRate: number;
   profitFactor: number;
   maxDrawdownPct: number;
@@ -73,13 +78,14 @@ export function runWalkForwardBacktest(
   const {
     initialCapital = 1000,
     riskPerTradePct = 2.0,
-    minScore = 80,
+    minScore = 76,
     defaultRiskReward = 1.8,
     enableInvalidation = true,
-    maxEvalBars = 240,
+    maxEvalBars = 2500,
+    entryStep = 1,
   } = options;
 
-  const WARMUP = Math.min(205, Math.max(60, Math.floor(candles.length * 0.45)));
+  const WARMUP = Math.min(205, Math.max(60, Math.floor(candles.length * 0.2)));
   const startIdx = Math.max(WARMUP, candles.length - maxEvalBars);
 
   let equity = initialCapital;
@@ -160,9 +166,6 @@ export function runWalkForwardBacktest(
 
   for (let i = startIdx; i < candles.length; i++) {
     const bar = candles[i];
-    // Window strictly up to bar `i` (ZERO look-ahead!)
-    const windowStart = Math.max(0, i - 240);
-    const slice = candles.slice(windowStart, i + 1);
 
     if (openPos) {
       const isShort = openPos.direction === "BEARISH";
@@ -183,6 +186,8 @@ export function runWalkForwardBacktest(
 
       // Optional closed-candle thesis invalidation (after at least 1 full candle)
       if (enableInvalidation && i > openPos.entryIndex) {
+        const windowStart = Math.max(0, i - 240);
+        const slice = candles.slice(windowStart, i + 1);
         const inv = checkSignalInvalidation(
           {
             type: openPos.type,
@@ -202,8 +207,10 @@ export function runWalkForwardBacktest(
           continue;
         }
       }
-    } else if (i < candles.length - 1) {
-      // Evaluate entry strictly on closed candle `i`
+    } else if (i < candles.length - 1 && (entryStep <= 1 || (i - startIdx) % entryStep === 0)) {
+      // Evaluate entry strictly on closed candle `i` (ZERO look-ahead!)
+      const windowStart = Math.max(0, i - 240);
+      const slice = candles.slice(windowStart, i + 1);
       const ev = evaluateConfluenceSignal(slice, market, timeframe, {
         minScore,
         defaultRiskReward,
@@ -297,13 +304,45 @@ export function runWalkForwardBacktest(
     .sort((a, b) => a[0] - b[0])
     .map(([time, value]) => ({ time, value }));
 
+  const fromTime = candles[startIdx]?.time ?? candles[0]?.time ?? 0;
+  const toTime = candles[candles.length - 1]?.time ?? 0;
+  const periodDays =
+    toTime > fromTime ? Math.max(1, Math.round((toTime - fromTime) / 86_400)) : 0;
+
+  const closedTrades = trades.filter((t) => t.outcome !== "OPEN_END");
+  const closedPositive = closedTrades.filter((t) => t.pnlUsd > 0).length;
+
+  // Honest Win Rate:
+  // - Pure TP/SL mode (no early invalidations): WON / (WON + LOST)
+  // - Invalidation mode: ALL profitable closed trades / ALL closed trades (never hides invalidated losers)
+  const usePureTpSl = !enableInvalidation && resolvedTpSl > 0;
+  const sampleWins = usePureTpSl ? wins : closedPositive;
+  const sampleN = usePureTpSl ? resolvedTpSl : closedTrades.length;
+  const rawWinRate = sampleN > 0 ? (sampleWins / sampleN) * 100 : 0;
+
+  // Wilson Score Lower Bound (90% CI, z = 1.64485): rewards high win rate backed by large sample sizes
+  let wilsonWinRate = 0;
+  if (sampleN > 0) {
+    const z = 1.64485;
+    const z2 = z * z;
+    const p = sampleWins / sampleN;
+    const denom = 1 + z2 / sampleN;
+    const center = p + z2 / (2 * sampleN);
+    const margin = z * Math.sqrt((p * (1 - p)) / sampleN + z2 / (4 * sampleN * sampleN));
+    wilsonWinRate = Math.max(0, Math.min(100, ((center - margin) / denom) * 100));
+  }
+
+  const sampleQuality: BacktestResult["sampleQuality"] =
+    sampleN >= 25 ? "ALTA" : sampleN >= 15 ? "MEDIA" : "BAJA";
+
   return {
     symbol,
     market,
     timeframe,
     barsTested: Math.max(0, candles.length - startIdx),
-    fromTime: candles[startIdx]?.time ?? candles[0]?.time ?? 0,
-    toTime: candles[candles.length - 1]?.time ?? 0,
+    periodDays,
+    fromTime,
+    toTime,
     initialCapital,
     finalEquity: Number(equity.toFixed(2)),
     totalReturnPct,
@@ -312,12 +351,9 @@ export function runWalkForwardBacktest(
     wins,
     losses,
     invalidated,
-    winRate:
-      resolvedTpSl > 0
-        ? Number(((wins / resolvedTpSl) * 100).toFixed(1))
-        : trades.length > 0
-          ? Number(((positiveTrades.length / trades.length) * 100).toFixed(1))
-          : 0,
+    winRate: Number(rawWinRate.toFixed(1)),
+    wilsonWinRate: Number(wilsonWinRate.toFixed(1)),
+    sampleQuality,
     overallPositiveRate:
       trades.length > 0
         ? Number(((positiveTrades.length / trades.length) * 100).toFixed(1))

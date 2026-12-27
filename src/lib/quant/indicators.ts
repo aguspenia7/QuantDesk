@@ -45,24 +45,36 @@ export function calculateEMA(candles: Candle[], period: number): TimedValue[] {
 }
 
 /**
- * Linearly Weighted Moving Average (WMA).
+ * Linearly Weighted Moving Average (WMA) computed in O(N) sliding-window time.
  * Matches TradingView's ta.wma(close, period).
  */
 export function calculateWMA(candles: Candle[], period: number): TimedValue[] {
   if (period <= 0 || candles.length < period) return [];
 
-  const result: TimedValue[] = [];
+  const result: TimedValue[] = new Array(candles.length - period + 1);
   const denominator = (period * (period + 1)) / 2;
 
-  for (let i = period - 1; i < candles.length; i++) {
-    let weightedSum = 0;
-    for (let j = 0; j < period; j++) {
-      weightedSum += candles[i - period + 1 + j].close * (j + 1);
-    }
-    result.push({
+  let windowSum = 0;
+  let weightedSum = 0;
+  for (let j = 0; j < period; j++) {
+    const close = candles[j].close;
+    windowSum += close;
+    weightedSum += close * (j + 1);
+  }
+  result[0] = {
+    time: candles[period - 1].time,
+    value: weightedSum / denominator,
+  };
+
+  for (let i = period; i < candles.length; i++) {
+    const entering = candles[i].close;
+    const leaving = candles[i - period].close;
+    weightedSum = weightedSum - windowSum + period * entering;
+    windowSum = windowSum - leaving + entering;
+    result[i - period + 1] = {
       time: candles[i].time,
       value: weightedSum / denominator,
-    });
+    };
   }
 
   return result;
