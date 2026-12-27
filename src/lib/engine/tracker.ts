@@ -7,6 +7,7 @@ import {
 import { getLiveMarketSnapshot } from "@/lib/market";
 import { fetchBinanceCandles } from "@/lib/market/binance";
 import { calculateCedearPriceArs } from "@/lib/market/cedears";
+import { fetchStockPerpCandles } from "@/lib/market/stock-perps";
 import { fetchYahooCandles } from "@/lib/market/yahoo";
 import { checkSignalInvalidation } from "@/lib/quant/invalidation";
 import {
@@ -124,7 +125,7 @@ export async function trackActiveSignals(): Promise<TrackResult> {
           : market === "STOCK_FUTURES"
             ? sig.asset.baseSymbol || sig.symbol.replace(/-PERP$/, "")
             : sig.symbol;
-      const memoKey = `${market === "CRYPTO" ? "CRYPTO" : "USA"}:${ticker}:${tf}`;
+      const memoKey = `${market === "CRYPTO" ? "CRYPTO" : market === "STOCK_FUTURES" ? "PERP" : "USA"}:${ticker}:${tf}`;
       const lastChecked = lastCandleCheckMap.get(memoKey) ?? 0;
 
       if (nowMs - lastChecked >= CANDLE_CHECK_INTERVAL_MS) {
@@ -133,7 +134,13 @@ export async function trackActiveSignals(): Promise<TrackResult> {
             memoKey,
             market === "CRYPTO"
               ? fetchBinanceCandles(sig.symbol, tf, 260)
-              : fetchYahooCandles(ticker, tf, 260),
+              : market === "STOCK_FUTURES"
+                ? fetchStockPerpCandles(ticker, tf, 260).then((res) =>
+                    res && res.candles.length >= 35
+                      ? res.candles
+                      : fetchYahooCandles(ticker, tf, 260),
+                  )
+                : fetchYahooCandles(ticker, tf, 260),
           );
         }
 

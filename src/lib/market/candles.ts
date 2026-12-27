@@ -7,6 +7,7 @@ import { TtlCache } from "./cache";
 import { convertCandlesToCedearArs } from "./cedears";
 import { findDefaultAsset } from "./default-assets";
 import { getCclRate } from "./dolarapi";
+import { fetchStockPerpCandles } from "./stock-perps";
 import { fetchYahooCandles } from "./yahoo";
 
 interface CachedAssetMeta {
@@ -35,6 +36,7 @@ export interface MarketCandlesPayload {
   displayMode: "usd" | "ars";
   displayCurrency: "USDT" | "USD" | "ARS";
   cclRate: number | null;
+  dataSourceLabel?: string | null;
   candles: Candle[];
   analysis: TechnicalAnalysisResult;
   fetchedAt: string;
@@ -92,17 +94,33 @@ export async function getMarketCandlesWithAnalysis(
   let cclRate: number | null = null;
   let displayMode: "usd" | "ars" = "usd";
   let displayCurrency: "USDT" | "USD" | "ARS" = dbAsset.currency as "USDT" | "USD" | "ARS";
+  let dataSourceLabel: string | null = null;
 
   if (market === "CRYPTO") {
     candles = await fetchBinanceCandles(dbAsset.symbol, timeframe, 500);
     displayCurrency = "USDT";
+    dataSourceLabel = "Binance 24/7";
   } else if (market === "STOCK_FUTURES") {
     const underlyingTicker = dbAsset.baseSymbol || dbAsset.symbol.replace(/-PERP$/, "");
-    candles = await fetchYahooCandles(underlyingTicker, timeframe, 500);
+    // Use real 24/7 Stock Perpetual candles (Bybit Linear / Hyperliquid xyz / Bybit xStocks) first!
+    const perpRes = await fetchStockPerpCandles(underlyingTicker, timeframe, 500);
+    if (perpRes && perpRes.candles.length >= 25) {
+      candles = perpRes.candles;
+      dataSourceLabel =
+        perpRes.venue === "BYBIT_LINEAR"
+          ? `Bybit Perp 24/7 (${perpRes.venueSymbol})`
+          : perpRes.venue === "HYPERLIQUID_XYZ"
+            ? `Hyperliquid Perp 24/7 (${perpRes.venueSymbol})`
+            : `Bybit xStock 24/7 (${perpRes.venueSymbol})`;
+    } else {
+      candles = await fetchYahooCandles(underlyingTicker, timeframe, 500);
+      dataSourceLabel = "Yahoo Finance (Horario Bolsa USA)";
+    }
     displayCurrency = "USDT";
   } else if (market === "USA") {
     candles = await fetchYahooCandles(dbAsset.symbol, timeframe, 500);
     displayCurrency = "USD";
+    dataSourceLabel = "Bolsa USA (Yahoo Finance)";
   } else {
     // CEDEAR: fetch underlying US stock candles + live CCL
     const underlyingTicker = dbAsset.baseSymbol || dbAsset.symbol.replace(".CEDEAR", "");
@@ -139,6 +157,7 @@ export async function getMarketCandlesWithAnalysis(
     displayMode,
     displayCurrency,
     cclRate,
+    dataSourceLabel,
     candles,
     analysis,
     fetchedAt: new Date().toISOString(),

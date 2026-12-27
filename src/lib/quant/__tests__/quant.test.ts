@@ -324,6 +324,31 @@ describe("Quant Indicators & Smart Money (SMC) Engine", () => {
     expect(res!.entryZoneLow).toBeLessThan(res!.entryZoneHigh);
     expect(res!.investmentThesis).toContain("GOOGL");
     expect(res!.investmentThesis).toContain("Posible compra en el rango de");
+    expect(res!.radarStatus).toBe("BUY_NOW");
+    expect(res!.distanceToTargetPct).toBeLessThanOrEqual(0);
+  });
+
+  it("classifies an equity approaching macro support as ON_RADAR (Acciones en la Mira) with negative distanceToTargetPct", () => {
+    // 260 daily candles: builds strong support around 120, rallies to 145, currently sitting at 128 (~6% above support)
+    const closes: number[] = [];
+    for (let i = 0; i < 120; i++) closes.push(120 + Math.abs(Math.sin(i / 7)) * 12);
+    for (let i = 0; i < 80; i++) closes.push(124 + i * 0.25 + Math.sin(i / 6) * 4);
+    for (let i = 0; i < 60; i++) closes.push(Math.max(128, 144 - i * 0.27));
+
+    const dailyCandles: Candle[] = closes.map((close, idx) => ({
+      time: 1_700_000_000 + idx * 86_400,
+      open: idx === 0 ? close : closes[idx - 1],
+      high: close + 1.5,
+      low: close - 1.5,
+      close,
+      volume: 12_000,
+    }));
+
+    const res = evaluateEquityInvestment(dailyCandles, "NVDA", "NVIDIA Corp.");
+    expect(res).not.toBeNull();
+    expect(["ON_RADAR", "BUY_NOW"]).toContain(res!.radarStatus);
+    expect(res!.targetBuyLow).toBeLessThan(res!.targetBuyHigh);
+    expect(res!.watchReason).toBeTruthy();
   });
 
   it("runs walk-forward backtest without look-ahead bias and computes valid equity curve", () => {

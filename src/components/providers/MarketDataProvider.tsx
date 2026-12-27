@@ -69,10 +69,25 @@ export function MarketDataProvider({ children }: { children: React.ReactNode }) 
       const data = (await res.json()) as MarketPricesResponse;
 
       setAssets((prev) => {
-        // Keep freshest WS ticks for crypto if already loaded, while refreshing metadata and USA/CEDEAR prices
+        // Keep freshest WS ticks for crypto if already loaded, and flash live 24/7 STOCK_FUTURES ticks!
         const prevBySymbol = new Map(prev.map((a) => [a.symbol, a]));
-        return data.assets.map((incoming) => {
+        const nextFlashes: Record<string, { dir: FlashDirection; seq: number }> = {};
+
+        const merged = data.assets.map((incoming) => {
           const existing = prevBySymbol.get(incoming.symbol);
+          const prevPx = prevPricesRef.current[incoming.symbol];
+          if (
+            incoming.market !== "CRYPTO" &&
+            incoming.price !== null &&
+            typeof prevPx === "number" &&
+            prevPx !== incoming.price
+          ) {
+            seqRef.current += 1;
+            nextFlashes[incoming.symbol] = {
+              dir: incoming.price > prevPx ? "up" : "down",
+              seq: seqRef.current,
+            };
+          }
           if (incoming.price !== null) {
             prevPricesRef.current[incoming.symbol] = incoming.price;
           }
@@ -95,6 +110,11 @@ export function MarketDataProvider({ children }: { children: React.ReactNode }) 
           }
           return incoming;
         });
+
+        if (Object.keys(nextFlashes).length > 0) {
+          setFlashMap((prevFlashes) => ({ ...prevFlashes, ...nextFlashes }));
+        }
+        return merged;
       });
 
       setCcl(data.ccl);
@@ -108,12 +128,12 @@ export function MarketDataProvider({ children }: { children: React.ReactNode }) 
     }
   }, []);
 
-  // Initial fetch + periodic poll every 20s for USA stocks, CEDEARs, and CCL
+  // Initial fetch + live 10s poll for 24/7 Stock Perpetuals, USA stocks, CEDEARs, and CCL
   useEffect(() => {
     void fetchSnapshot();
     const timer = setInterval(() => {
       void fetchSnapshot();
-    }, 20_000);
+    }, 10_000);
     return () => clearInterval(timer);
   }, [fetchSnapshot]);
 

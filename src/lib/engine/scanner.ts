@@ -2,6 +2,7 @@ import { ensureSqliteWal, prisma } from "@/lib/db";
 import { fetchBinanceCandles } from "@/lib/market/binance";
 import { calculateCedearPriceArs } from "@/lib/market/cedears";
 import { getCclRate } from "@/lib/market/dolarapi";
+import { fetchStockPerpCandles } from "@/lib/market/stock-perps";
 import { fetchYahooCandles } from "@/lib/market/yahoo";
 import { evaluateEquityInvestment } from "@/lib/quant/equity-investment";
 import { evaluateConfluenceSignal } from "@/lib/quant/signals";
@@ -165,12 +166,25 @@ export async function scanMarketsForSignals(
       }
       return candleMemo.get(key)!;
     }
+    if (market === "STOCK_FUTURES") {
+      const ticker = (baseSymbol || symbol.replace(/-PERP$/, "")).toUpperCase();
+      const key = `PERP:${ticker}:${tf}:${limit}`;
+      if (!candleMemo.has(key)) {
+        candleMemo.set(
+          key,
+          fetchStockPerpCandles(ticker, tf, limit).then((res) =>
+            res && res.candles.length >= 35
+              ? res.candles
+              : fetchYahooCandles(ticker, tf, limit),
+          ),
+        );
+      }
+      return candleMemo.get(key)!;
+    }
     const ticker =
       market === "CEDEAR"
         ? baseSymbol || symbol.replace(".CEDEAR", "")
-        : market === "STOCK_FUTURES"
-          ? baseSymbol || symbol.replace(/-PERP$/, "")
-          : symbol;
+        : symbol;
     const key = `USA:${ticker}:${tf}:${limit}`;
     if (!candleMemo.has(key)) {
       candleMemo.set(key, fetchYahooCandles(ticker, tf, limit));

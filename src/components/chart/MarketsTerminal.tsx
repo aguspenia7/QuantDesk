@@ -197,31 +197,45 @@ export function MarketsTerminal() {
     }
   }, [selectedSymbol]);
 
-  const fetchChartData = useCallback(async () => {
-    if (!selectedSymbol) return;
-    setLoadingChart(true);
-    setChartError(null);
-    try {
-      const mode = activeAsset?.market === "CEDEAR" ? cedearMode : "usd";
-      const res = await fetch(
-        `/api/market/candles?symbol=${encodeURIComponent(selectedSymbol)}&timeframe=${timeframe}&mode=${mode}`,
-        { cache: "no-store" },
-      );
-      const data = await res.json();
-      if (!res.ok) {
-        throw new Error(data.error || `HTTP ${res.status}`);
+  const fetchChartData = useCallback(
+    async (silent = false) => {
+      if (!selectedSymbol) return;
+      if (!silent) setLoadingChart(true);
+      setChartError(null);
+      try {
+        const mode = activeAsset?.market === "CEDEAR" ? cedearMode : "usd";
+        const res = await fetch(
+          `/api/market/candles?symbol=${encodeURIComponent(selectedSymbol)}&timeframe=${timeframe}&mode=${mode}`,
+          { cache: "no-store" },
+        );
+        const data = await res.json();
+        if (!res.ok) {
+          throw new Error(data.error || `HTTP ${res.status}`);
+        }
+        setChartData(data as MarketCandlesPayload);
+      } catch (err) {
+        if (!silent) {
+          setChartError(err instanceof Error ? err.message : "Error cargando datos del gráfico");
+        }
+      } finally {
+        if (!silent) setLoadingChart(false);
       }
-      setChartData(data as MarketCandlesPayload);
-    } catch (err) {
-      setChartError(err instanceof Error ? err.message : "Error cargando datos del gráfico");
-    } finally {
-      setLoadingChart(false);
-    }
-  }, [selectedSymbol, timeframe, cedearMode, activeAsset?.market]);
+    },
+    [selectedSymbol, timeframe, cedearMode, activeAsset?.market],
+  );
 
   useEffect(() => {
-    void fetchChartData();
+    void fetchChartData(false);
   }, [fetchChartData]);
+
+  // Live 24/7 auto-refresh every 12s when viewing Stock Perpetuals so weekend candles move in real time!
+  useEffect(() => {
+    if (activeAsset?.market !== "STOCK_FUTURES") return;
+    const timer = setInterval(() => {
+      void fetchChartData(true);
+    }, 12_000);
+    return () => clearInterval(timer);
+  }, [activeAsset?.market, fetchChartData]);
 
   useEffect(() => {
     void fetchAssetSignals();
@@ -562,10 +576,18 @@ export function MarketsTerminal() {
                       {activeAsset.market === "CRYPTO"
                         ? "Crypto Perp"
                         : activeAsset.market === "STOCK_FUTURES"
-                          ? "Futuro Acción (Bybit)"
+                          ? activeAsset.marketState?.includes("24_7")
+                            ? "Futuro 24/7 LIVE"
+                            : "Futuro Acción"
                           : activeAsset.market === "USA"
                             ? "Acción Real USA"
                             : "CEDEAR"}
+                    </span>
+                  )}
+                  {activeAsset?.market === "STOCK_FUTURES" && chartData?.dataSourceLabel && (
+                    <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/15 px-2 py-0.5 font-mono text-[10px] font-bold text-emerald-400">
+                      <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-emerald-400" />
+                      {chartData.dataSourceLabel}
                     </span>
                   )}
                 </div>

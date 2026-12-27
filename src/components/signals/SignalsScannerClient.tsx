@@ -13,6 +13,7 @@ import {
   RefreshCw,
   Sliders,
   Sparkles,
+  Target,
   TrendingDown,
   TrendingUp,
   Wallet,
@@ -73,7 +74,7 @@ export function SignalsScannerClient() {
   const [futuresMarketScan, setFuturesMarketScan] = useState<"ALL" | "CRYPTO" | "STOCK_FUTURES">("ALL");
   const [alertsTfFilter, setAlertsTfFilter] = useState<"ALL" | Timeframe>("ALL");
   const [alertsFuturesFilter, setAlertsFuturesFilter] = useState<"ALL_FUTURES" | "CRYPTO" | "STOCK_FUTURES">("ALL_FUTURES");
-  const [equityActionFilter, setEquityActionFilter] = useState<"ALL" | "COMPRA" | "VENTA">("ALL");
+  const [equityActionFilter, setEquityActionFilter] = useState<"ALL" | "BUY_NOW" | "ON_RADAR" | "SELL_ZONE">("ALL");
 
   const [bybitConnected, setBybitConnected] = useState<boolean>(false);
   const [bybitTestnet, setBybitTestnet] = useState<boolean>(false);
@@ -162,13 +163,30 @@ export function SignalsScannerClient() {
     [emittedSignals],
   );
 
-  const filteredEquities = useMemo(
-    () =>
-      equitiesMacro.filter((item) =>
-        equityActionFilter === "ALL" ? true : item.action === equityActionFilter,
-      ),
-    [equitiesMacro, equityActionFilter],
+  const buyNowEquities = useMemo(
+    () => equitiesMacro.filter((e) => e.radarStatus === "BUY_NOW"),
+    [equitiesMacro],
   );
+
+  const onRadarEquities = useMemo(
+    () =>
+      equitiesMacro
+        .filter((e) => e.radarStatus === "ON_RADAR")
+        .sort((a, b) => b.distanceToTargetPct - a.distanceToTargetPct), // Closest to target first (-2% before -12%)
+    [equitiesMacro],
+  );
+
+  const sellZoneEquities = useMemo(
+    () => equitiesMacro.filter((e) => e.radarStatus === "SELL_ZONE"),
+    [equitiesMacro],
+  );
+
+  const filteredEquities = useMemo(() => {
+    if (equityActionFilter === "BUY_NOW") return buyNowEquities;
+    if (equityActionFilter === "ON_RADAR") return onRadarEquities;
+    if (equityActionFilter === "SELL_ZONE") return sellZoneEquities;
+    return equitiesMacro;
+  }, [equitiesMacro, equityActionFilter, buyNowEquities, onRadarEquities, sellZoneEquities]);
 
   const runScan = useCallback(
     async (persistSignals: boolean) => {
@@ -666,12 +684,13 @@ export function SignalsScannerClient() {
             </div>
 
             <div className="flex flex-wrap items-center gap-2">
-              <div className="surface-subtle flex items-center gap-1 rounded-full p-1 text-xs">
+              <div className="surface-subtle flex flex-wrap items-center gap-1 rounded-full p-1 text-xs">
                 {(
                   [
-                    { id: "ALL", label: "Todas" },
-                    { id: "COMPRA", label: "Zonas de Compra" },
-                    { id: "VENTA", label: "Zonas de Venta" },
+                    { id: "ALL", label: `Todas (${equitiesMacro.length})` },
+                    { id: "BUY_NOW", label: `Comprar Ahora (${buyNowEquities.length})` },
+                    { id: "ON_RADAR", label: `En la Mira (${onRadarEquities.length})` },
+                    { id: "SELL_ZONE", label: `Toma de Ganancias (${sellZoneEquities.length})` },
                   ] as const
                 ).map((f) => (
                   <button
@@ -698,6 +717,110 @@ export function SignalsScannerClient() {
               </button>
             </div>
           </div>
+
+          {/* Dedicated "Acciones en la Mira" Strip (Waiting to reach key buy level) */}
+          {!loadingEquities && onRadarEquities.length > 0 && equityActionFilter !== "SELL_ZONE" && equityActionFilter !== "BUY_NOW" && (
+            <div className="surface-card rounded-2xl border border-amber-400/35 bg-amber-400/[0.03] p-5">
+              <div className="mb-3.5 flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h3 className="flex items-center gap-2 text-sm font-bold text-main">
+                    <Target className="h-4 w-4 text-amber-400" />
+                    Acciones en la Mira — Esperando Punto de Entrada ({onRadarEquities.length})
+                  </h3>
+                  <p className="text-[11px] text-muted">
+                    Acciones que se están acercando a su soporte macro / EMA 200. Activá <b>Avisarme</b> para recibir alerta en PC y Telegram en el segundo que toquen la zona.
+                  </p>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3">
+                {onRadarEquities.slice(0, 6).map((item) => {
+                  const absDist = Math.abs(item.distanceToTargetPct);
+                  const proximityPct = Math.max(12, Math.min(96, Math.round(100 - absDist * 5)));
+                  return (
+                    <div
+                      key={`radar-${item.symbol}`}
+                      className="surface-subtle flex flex-col justify-between rounded-xl border border-theme-soft p-3.5"
+                    >
+                      <div>
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="flex items-center gap-2">
+                            <Link
+                              href={`/markets?symbol=${encodeURIComponent(item.symbol)}&timeframe=1d`}
+                              className="font-mono text-sm font-bold text-main hover:text-amber-400"
+                            >
+                              {item.symbol}
+                            </Link>
+                            {item.cedearRatio && (
+                              <span className="rounded bg-amber-500/15 px-1.5 py-0.5 font-mono text-[9px] font-bold text-amber-400">
+                                CEDEAR
+                              </span>
+                            )}
+                          </div>
+                          <span className="rounded-full bg-amber-400/20 px-2 py-0.5 font-mono text-[10px] font-bold text-amber-300">
+                            Falta {item.distanceToTargetPct}%
+                          </span>
+                        </div>
+
+                        <div className="mt-2 flex items-baseline justify-between font-mono text-xs tabular-nums">
+                          <span className="text-muted">
+                            Hoy: <b className="text-main">${item.currentPrice.toFixed(2)}</b>
+                          </span>
+                          <span className="text-emerald-400">
+                            Meta: <b>${item.targetBuyLow.toFixed(2)}–${item.targetBuyHigh.toFixed(2)}</b>
+                          </span>
+                        </div>
+
+                        {item.cedearTargetLowArs && item.cedearTargetHighArs && (
+                          <div className="mt-0.5 text-right font-mono text-[10px] text-amber-400/90">
+                            CEDEAR: {formatPrice(item.cedearTargetLowArs, "ARS")}–{formatPrice(item.cedearTargetHighArs, "ARS")}
+                          </div>
+                        )}
+
+                        <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-zinc-800">
+                          <div
+                            className="h-full rounded-full bg-amber-400"
+                            style={{ width: `${proximityPct}%` }}
+                          />
+                        </div>
+
+                        <p className="mt-2 text-[11px] leading-snug text-muted">
+                          {item.watchReason}
+                        </p>
+                      </div>
+
+                      <div className="mt-3 flex items-center justify-between border-t border-theme-soft pt-2.5 text-[11px]">
+                        <Link
+                          href={`/markets?symbol=${encodeURIComponent(item.symbol)}&timeframe=1d`}
+                          className="font-semibold text-body hover:text-main"
+                        >
+                          Gráfico 1D →
+                        </Link>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setPriceAlertDraft({
+                              symbol: item.symbol,
+                              market: "USA",
+                              displayName: item.displayName,
+                              currentPrice: item.currentPrice,
+                              currency: "USD",
+                              suggestedPrice: item.targetBuyHigh,
+                              suggestedNote: `En la mira: entrada macro ($${item.targetBuyLow}–$${item.targetBuyHigh} USD)`,
+                            })
+                          }
+                          className="inline-flex items-center gap-1 rounded-full bg-amber-400 px-2.5 py-1 text-[10px] font-bold text-zinc-950 hover:bg-amber-300"
+                        >
+                          <BellPlus className="h-3 w-3" />
+                          Avisarme al llegar
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
 
           {loadingEquities && equitiesMacro.length === 0 ? (
             <div className="surface-card flex flex-col items-center justify-center rounded-2xl py-16 text-muted">

@@ -6,6 +6,7 @@ import { TtlCache } from "./cache";
 import { calculateCedearPriceArs } from "./cedears";
 import { DEFAULT_ASSETS } from "./default-assets";
 import { getCclRate } from "./dolarapi";
+import { fetchStockPerpQuotes } from "./stock-perps";
 import { fetchYahooQuotes } from "./yahoo";
 
 interface CachedDbAsset {
@@ -65,15 +66,25 @@ export async function getLiveMarketSnapshot(): Promise<MarketPricesResponse> {
     ),
   );
 
-  const [binanceRes, yahooRes, cclRes] = await Promise.allSettled([
+  const stockPerpBases = Array.from(
+    new Set(
+      dbAssets
+        .filter((a) => a.market === "STOCK_FUTURES")
+        .map((a) => (a.baseSymbol || a.symbol.replace(/-PERP$/, "")).toUpperCase()),
+    ),
+  );
+
+  const [binanceRes, yahooRes, cclRes, stockPerpRes] = await Promise.allSettled([
     fetchBinanceTickers(cryptoSymbols),
     fetchYahooQuotes(yahooSymbols),
     getCclRate(),
+    fetchStockPerpQuotes(stockPerpBases),
   ]);
 
   const binanceMap = binanceRes.status === "fulfilled" ? binanceRes.value : {};
   const yahooMap = yahooRes.status === "fulfilled" ? yahooRes.value : {};
   const ccl = cclRes.status === "fulfilled" ? cclRes.value : null;
+  const stockPerpMap = stockPerpRes.status === "fulfilled" ? stockPerpRes.value : {};
 
   const sources: MarketPricesResponse["sources"] = {
     binance:
@@ -114,8 +125,40 @@ export async function getLiveMarketSnapshot(): Promise<MarketPricesResponse> {
     }
 
     if (market === "STOCK_FUTURES") {
-      const underlyingTicker = asset.baseSymbol || asset.symbol.replace(/-PERP$/, "");
-      const q = yahooMap[underlyingTicker];
+      const underlyingTicker = (
+        asset.baseSymbol || asset.symbol.replace(/-PERP$/, "")
+      ).toUpperCase();
+      // Prioritize genuine 24/7 Perpetual feeds (Bybit Linear / Hyperliquid xyz / Bybit xStocks) over Yahoo!
+      const perpQuote = stockPerpMap[underlyingTicker];
+      const yahooFallback = yahooMap[underlyingTicker];
+
+      if (perpQuote) {
+        const venueState =
+          perpQuote.venue === "BYBIT_LINEAR"
+            ? "BYBIT_24_7"
+            : perpQuote.venue === "HYPERLIQUID_XYZ"
+              ? "HYPERLIQUID_24_7"
+              : "XSTOCK_24_7";
+        return {
+          id: asset.id,
+          symbol: asset.symbol,
+          displayName: asset.displayName,
+          market,
+          baseSymbol: underlyingTicker,
+          cedearRatio: null,
+          currency: "USDT",
+          isActive: asset.isActive,
+          isWatchlist: asset.isWatchlist,
+          price: perpQuote.price,
+          change24h: perpQuote.change24h,
+          marketState: venueState,
+          high24h: perpQuote.high24h,
+          low24h: perpQuote.low24h,
+          volume24h: perpQuote.volume24h,
+          updatedAt: perpQuote.updatedAt,
+        };
+      }
+
       return {
         id: asset.id,
         symbol: asset.symbol,
@@ -126,13 +169,13 @@ export async function getLiveMarketSnapshot(): Promise<MarketPricesResponse> {
         currency: "USDT",
         isActive: asset.isActive,
         isWatchlist: asset.isWatchlist,
-        price: q ? q.price : asset.lastPrice,
-        change24h: q ? q.change24h : asset.priceChange24h,
-        marketState: q?.marketState ?? null,
-        high24h: q?.high24h ?? null,
-        low24h: q?.low24h ?? null,
-        volume24h: q?.volume24h ?? null,
-        updatedAt: q?.updatedAt ?? asset.lastUpdatedAt?.toISOString() ?? null,
+        price: yahooFallback ? yahooFallback.price : asset.lastPrice,
+        change24h: yahooFallback ? yahooFallback.change24h : asset.priceChange24h,
+        marketState: yahooFallback?.marketState ?? null,
+        high24h: yahooFallback?.high24h ?? null,
+        low24h: yahooFallback?.low24h ?? null,
+        volume24h: yahooFallback?.volume24h ?? null,
+        updatedAt: yahooFallback?.updatedAt ?? asset.lastUpdatedAt?.toISOString() ?? null,
       };
     }
 

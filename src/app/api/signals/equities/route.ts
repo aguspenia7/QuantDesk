@@ -18,6 +18,8 @@ export interface EquityMacroCardDTO extends EquityInvestmentEvaluation {
   cedearPriceArs: number | null;
   cedearZoneLowArs: number | null;
   cedearZoneHighArs: number | null;
+  cedearTargetLowArs: number | null;
+  cedearTargetHighArs: number | null;
 }
 
 let cachedEquitiesMacro: {
@@ -104,6 +106,14 @@ export async function GET() {
           ced && cclRate
             ? Number(calculateCedearPriceArs(evalRes.entryZoneHigh, cclRate, ced.ratio).toFixed(2))
             : null;
+        const cedearTargetLowArs =
+          ced && cclRate
+            ? Number(calculateCedearPriceArs(evalRes.targetBuyLow, cclRate, ced.ratio).toFixed(2))
+            : null;
+        const cedearTargetHighArs =
+          ced && cclRate
+            ? Number(calculateCedearPriceArs(evalRes.targetBuyHigh, cclRate, ced.ratio).toFixed(2))
+            : null;
 
         return {
           ...evalRes,
@@ -112,6 +122,8 @@ export async function GET() {
           cedearPriceArs,
           cedearZoneLowArs,
           cedearZoneHighArs,
+          cedearTargetLowArs,
+          cedearTargetHighArs,
         } satisfies EquityMacroCardDTO;
       }),
     );

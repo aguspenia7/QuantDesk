@@ -10,6 +10,7 @@ import {
 } from "lightweight-charts";
 import {
   ArrowRight,
+  BellPlus,
   Briefcase,
   CheckCircle2,
   Info,
@@ -18,9 +19,12 @@ import {
   RefreshCw,
   ShieldAlert,
   Sparkles,
+  Target,
   TrendingDown,
   TrendingUp,
 } from "lucide-react";
+import { EquityMacroCardDTO } from "@/app/api/signals/equities/route";
+import { PriceAlertDraft, PriceAlertModal } from "@/components/markets/PriceAlertModal";
 import { useAppTheme } from "@/components/providers/ThemeProvider";
 import {
   PORTFOLIO_PERIODS,
@@ -137,7 +141,9 @@ export function PortfolioSimClient() {
   const [feePerSidePct, setFeePerSidePct] = useState<number>(0.1);
 
   const [selectedPeriod, setSelectedPeriod] = useState<PortfolioPeriodKey>("365d");
-  const [listTab, setListTab] = useState<"OPEN" | "CLOSED">("OPEN");
+  const [listTab, setListTab] = useState<"OPEN" | "CLOSED" | "WATCHLIST">("OPEN");
+  const [radarItems, setRadarItems] = useState<EquityMacroCardDTO[]>([]);
+  const [alertDraft, setAlertDraft] = useState<PriceAlertDraft | null>(null);
 
   const [loading, setLoading] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
@@ -190,6 +196,14 @@ export function PortfolioSimClient() {
 
   useEffect(() => {
     void runSimulation();
+    fetch("/api/signals/equities", { cache: "no-store" })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        if (Array.isArray(d?.items)) {
+          setRadarItems(d.items as EquityMacroCardDTO[]);
+        }
+      })
+      .catch(() => {});
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -565,6 +579,16 @@ export function PortfolioSimClient() {
                 >
                   Ventas &amp; Rotaciones ({activePeriod.closedPositions.length})
                 </button>
+                <button
+                  type="button"
+                  onClick={() => setListTab("WATCHLIST")}
+                  className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-bold transition ${
+                    listTab === "WATCHLIST" ? "btn-primary" : "text-muted hover:text-main"
+                  }`}
+                >
+                  <Target className="h-3.5 w-3.5" />
+                  En la Mira ({radarItems.filter((r) => r.radarStatus === "ON_RADAR" || r.radarStatus === "BUY_NOW").length})
+                </button>
               </div>
 
               {activePeriod.bestPick && (
@@ -604,18 +628,122 @@ export function PortfolioSimClient() {
                   )}
                 </div>
               )
-            ) : activePeriod.closedPositions.length === 0 ? (
-              <div className="px-6 py-12 text-center text-xs text-muted">
-                No fue necesario liquidar ni rotar ninguna posición en {activePeriod.label}: mantener las oportunidades compradas fue la opción óptima.
-              </div>
+            ) : listTab === "CLOSED" ? (
+              activePeriod.closedPositions.length === 0 ? (
+                <div className="px-6 py-12 text-center text-xs text-muted">
+                  No fue necesario liquidar ni rotar ninguna posición en {activePeriod.label}: mantener las oportunidades compradas fue la opción óptima.
+                </div>
+              ) : (
+                <div className="divide-y divide-zinc-800/50">
+                  {activePeriod.closedPositions.map((pos) => (
+                    <PositionRow key={pos.id} pos={pos} currency={currency} />
+                  ))}
+                </div>
+              )
             ) : (
-              <div className="divide-y divide-zinc-800/50">
-                {activePeriod.closedPositions.map((pos) => (
-                  <PositionRow key={pos.id} pos={pos} currency={currency} />
-                ))}
-              </div>
+              (() => {
+                const CRYPTO_PROXIES = new Set(["COIN", "MSTR", "IREN", "RIOT", "MARA"]);
+                const watched = radarItems
+                  .filter((r) => {
+                    if (mode !== "USD_GLOBAL" && CRYPTO_PROXIES.has(r.symbol.toUpperCase())) return false;
+                    if (mode === "CEDEARS_ARS" && !r.cedearSymbol) return false;
+                    return r.radarStatus === "BUY_NOW" || r.radarStatus === "ON_RADAR";
+                  })
+                  .sort((a, b) => {
+                    if (a.radarStatus !== b.radarStatus) return a.radarStatus === "BUY_NOW" ? -1 : 1;
+                    return b.distanceToTargetPct - a.distanceToTargetPct;
+                  });
+
+                if (watched.length === 0) {
+                  return (
+                    <div className="px-6 py-12 text-center text-xs text-muted">
+                      Cargando acciones en la mira o ninguna cerca de zona de compra en este momento.
+                    </div>
+                  );
+                }
+
+                return (
+                  <div className="divide-y divide-zinc-800/50">
+                    {watched.slice(0, 14).map((item) => {
+                      const isNow = item.radarStatus === "BUY_NOW";
+                      const showArs = currency === "ARS" && item.cedearTargetLowArs && item.cedearTargetHighArs && item.cedearPriceArs;
+                      const symLink = mode === "CEDEARS_ARS" && item.cedearSymbol ? item.cedearSymbol : item.symbol;
+                      return (
+                        <div key={`w-${item.symbol}`} className="flex flex-wrap items-center justify-between gap-3 px-5 py-3.5 hover:bg-zinc-800/20">
+                          <div className="min-w-0 max-w-2xl space-y-1">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <Link
+                                href={`/markets?symbol=${encodeURIComponent(symLink)}&timeframe=1d`}
+                                className="font-mono text-sm font-bold text-main hover:text-amber-400"
+                              >
+                                {symLink}
+                              </Link>
+                              <span
+                                className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                                  isNow
+                                    ? "bg-emerald-500/15 text-emerald-400"
+                                    : "bg-amber-400/20 text-amber-300"
+                                }`}
+                              >
+                                {isNow
+                                  ? "EN ZONA DE COMPRA AHORA"
+                                  : `EN LA MIRA · Falta ${item.distanceToTargetPct}%`}
+                              </span>
+                              <span className="font-mono text-[10px] text-muted">
+                                Score {item.score}/100
+                              </span>
+                            </div>
+                            <p className="text-[11px] text-body">{item.watchReason}</p>
+                          </div>
+
+                          <div className="flex items-center gap-3">
+                            <div className="text-right font-mono text-xs tabular-nums">
+                              <div className="text-muted">
+                                Hoy:{" "}
+                                <b className="text-main">
+                                  {showArs
+                                    ? formatMoney(item.cedearPriceArs!, "ARS")
+                                    : formatMoney(item.currentPrice, "USD")}
+                                </b>
+                              </div>
+                              <div className="text-emerald-400">
+                                Zona:{" "}
+                                <b>
+                                  {showArs
+                                    ? `${formatMoney(item.cedearTargetLowArs!, "ARS")}–${formatMoney(item.cedearTargetHighArs!, "ARS")}`
+                                    : `$${item.targetBuyLow.toFixed(2)}–$${item.targetBuyHigh.toFixed(2)}`}
+                                </b>
+                              </div>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setAlertDraft({
+                                  symbol: item.symbol,
+                                  market: "USA",
+                                  displayName: item.displayName,
+                                  currentPrice: item.currentPrice,
+                                  currency: "USD",
+                                  suggestedPrice: item.targetBuyHigh,
+                                  suggestedNote: `En la mira cartera real: compra en $${item.targetBuyLow}–$${item.targetBuyHigh} USD`,
+                                })
+                              }
+                              className="inline-flex items-center gap-1 rounded-full bg-amber-400 px-3 py-1.5 text-[11px] font-bold text-zinc-950 hover:bg-amber-300"
+                            >
+                              <BellPlus className="h-3.5 w-3.5" />
+                              Avisarme
+                            </button>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                );
+              })()
             )}
           </section>
+
+          <PriceAlertModal draft={alertDraft} onClose={() => setAlertDraft(null)} />
 
           {/* Compact Methodology Note */}
           <div className="surface-subtle flex items-start gap-2.5 rounded-2xl border border-theme-soft px-4 py-3 text-[11px] text-muted">
