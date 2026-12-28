@@ -88,18 +88,33 @@ export async function trackActiveSignals(): Promise<TrackResult> {
     const currentPrice = priceBySymbol.get(sig.symbol);
     if (currentPrice === undefined) continue;
 
+    // Bad-tick guard: never close a signal on an impossible >35% single-tick price mismatch
+    if (sig.entryPrice > 0 && Math.abs(currentPrice - sig.entryPrice) / sig.entryPrice > 0.35) {
+      continue;
+    }
+
     const isShort = sig.type === "SHORT" || sig.type === "VENTA";
     let newStatus: "WON" | "LOST" | "INVALIDATED" | null = null;
     let exitPrice = currentPrice;
     let invalidationReason: string | null = null;
 
-    // 1. Check live TP / SL hit first
+    // 1. Check live TP / SL hit first (record realistic fill at TP/SL rather than noisy bad tick)
     if (isShort) {
-      if (currentPrice <= sig.takeProfit) newStatus = "WON";
-      else if (currentPrice >= sig.stopLoss) newStatus = "LOST";
+      if (currentPrice <= sig.takeProfit) {
+        newStatus = "WON";
+        exitPrice = sig.takeProfit;
+      } else if (currentPrice >= sig.stopLoss) {
+        newStatus = "LOST";
+        exitPrice = sig.stopLoss;
+      }
     } else {
-      if (currentPrice >= sig.takeProfit) newStatus = "WON";
-      else if (currentPrice <= sig.stopLoss) newStatus = "LOST";
+      if (currentPrice >= sig.takeProfit) {
+        newStatus = "WON";
+        exitPrice = sig.takeProfit;
+      } else if (currentPrice <= sig.stopLoss) {
+        newStatus = "LOST";
+        exitPrice = sig.stopLoss;
+      }
     }
 
     // 2. Check BTC leader contradiction for active Crypto Altcoin signals

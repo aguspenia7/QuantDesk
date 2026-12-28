@@ -76,6 +76,43 @@ const EQUITY_MASTER_LIST: EquityMasterDef[] = [
   { symbol: "V", name: "Visa Inc.", cedearRatio: 18 },
   { symbol: "KO", name: "Coca-Cola Co.", cedearRatio: 5 },
   { symbol: "LLY", name: "Eli Lilly & Co.", cedearRatio: 56 },
+
+  // Space, Quantum, Nuclear, eVTOL & Next-Gen AI
+  { symbol: "SPCX", name: "SPCX (Space & New Issue ETF)" },
+  { symbol: "DXYZ", name: "Destiny Tech100 (SpaceX / OpenAI)" },
+  { symbol: "LUNR", name: "Intuitive Machines" },
+  { symbol: "RGTI", name: "Rigetti Computing" },
+  { symbol: "QBTS", name: "D-Wave Quantum" },
+  { symbol: "SOUN", name: "SoundHound AI" },
+  { symbol: "BBAI", name: "BigBear.ai Holdings" },
+  { symbol: "TEM", name: "Tempus AI" },
+  { symbol: "ACHR", name: "Archer Aviation" },
+  { symbol: "JOBY", name: "Joby Aviation" },
+  { symbol: "SMR", name: "NuScale Power" },
+  { symbol: "CEG", name: "Constellation Energy" },
+  { symbol: "VST", name: "Vistra Corp." },
+  { symbol: "GEV", name: "GE Vernova" },
+  { symbol: "LMT", name: "Lockheed Martin", cedearRatio: 20 },
+
+  // Semis, Cloud, Cyber & Enterprise Leaders
+  { symbol: "ASML", name: "ASML Holding", cedearRatio: 146 },
+  { symbol: "PANW", name: "Palo Alto Networks" },
+  { symbol: "SNOW", name: "Snowflake Inc." },
+  { symbol: "NET", name: "Cloudflare Inc." },
+  { symbol: "SHOP", name: "Shopify Inc.", cedearRatio: 107 },
+  { symbol: "CRM", name: "Salesforce Inc.", cedearRatio: 18 },
+  { symbol: "NOW", name: "ServiceNow Inc." },
+  { symbol: "ANET", name: "Arista Networks" },
+
+  // Fintech, Healthcare, Energy & Commodity/Crypto ETFs
+  { symbol: "NU", name: "Nu Holdings (Nubank)", cedearRatio: 2 },
+  { symbol: "PYPL", name: "PayPal Holdings", cedearRatio: 8 },
+  { symbol: "UNH", name: "UnitedHealth Group", cedearRatio: 33 },
+  { symbol: "NVO", name: "Novo Nordisk" },
+  { symbol: "XOM", name: "Exxon Mobil", cedearRatio: 10 },
+  { symbol: "GLD", name: "SPDR Gold Trust ETF", cedearRatio: 50 },
+  { symbol: "SLV", name: "iShares Silver Trust ETF" },
+  { symbol: "IBIT", name: "iShares Bitcoin Trust ETF" },
 ];
 
 const CRYPTO_ASSETS: Array<{
@@ -92,6 +129,9 @@ const CRYPTO_ASSETS: Array<{
   { symbol: "BNBUSDT", displayName: "BNB", market: "CRYPTO", baseSymbol: "BNB", cedearRatio: null, currency: "USDT" },
   { symbol: "XRPUSDT", displayName: "XRP", market: "CRYPTO", baseSymbol: "XRP", cedearRatio: null, currency: "USDT" },
   { symbol: "LINKUSDT", displayName: "Chainlink", market: "CRYPTO", baseSymbol: "LINK", cedearRatio: null, currency: "USDT" },
+  { symbol: "DOGEUSDT", displayName: "Dogecoin", market: "CRYPTO", baseSymbol: "DOGE", cedearRatio: null, currency: "USDT" },
+  { symbol: "AVAXUSDT", displayName: "Avalanche", market: "CRYPTO", baseSymbol: "AVAX", cedearRatio: null, currency: "USDT" },
+  { symbol: "SUIUSDT", displayName: "Sui", market: "CRYPTO", baseSymbol: "SUI", cedearRatio: null, currency: "USDT" },
 ];
 
 const STOCK_FUTURES_ASSETS = EQUITY_MASTER_LIST.map((eq) => ({

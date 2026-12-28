@@ -1,5 +1,14 @@
 import { EventEmitter } from "events";
 
+export interface SignalHistoricalEdge {
+  winRate: number;
+  totalReturnPct: number;
+  profitFactor: number;
+  totalTrades: number;
+  periodDays: number;
+  grade: "A+" | "A" | "B" | "C" | "POOR";
+}
+
 export interface SignalEventPayload {
   id: string;
   symbol: string;
@@ -15,6 +24,7 @@ export interface SignalEventPayload {
   pnlPercent?: number | null;
   currency: string;
   reasons: string[];
+  historicalEdge?: SignalHistoricalEdge | null;
   createdAt: string;
 }
 

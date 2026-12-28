@@ -153,7 +153,11 @@ function buildCreatedItem(sig: SignalEventPayload): AlertHistoryItem {
     currency: cur,
     reasons: sig.reasons ?? [],
     title: `Nueva Señal ${sig.type}: ${sig.symbol} (${sig.timeframe})`,
-    subtitle: `Entrada ${formatPrice(sig.entryPrice, cur)} · TP ${formatPrice(sig.takeProfit, cur)} · SL ${formatPrice(sig.stopLoss, cur)} · Score ${sig.score}/100`,
+    subtitle: `${
+      sig.historicalEdge && sig.historicalEdge.totalTrades > 0
+        ? `Histórico ${sig.timeframe}: ${sig.historicalEdge.winRate.toFixed(0)}% WR · ${sig.historicalEdge.totalReturnPct >= 0 ? "+" : ""}${sig.historicalEdge.totalReturnPct.toFixed(0)}% ret. (${sig.historicalEdge.totalTrades} ops) · `
+        : ""
+    }Entrada ${formatPrice(sig.entryPrice, cur)} · TP ${formatPrice(sig.takeProfit, cur)} · SL ${formatPrice(sig.stopLoss, cur)} · Score ${sig.score}/100`,
     variant: isShort ? "bear" : "bull",
     timestamp: sig.createdAt,
   };

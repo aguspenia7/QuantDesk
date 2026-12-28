@@ -3,8 +3,10 @@ import { fetchBinanceCandles } from "@/lib/market/binance";
 import { calculateCedearPriceArs } from "@/lib/market/cedears";
 import { getCclRate } from "@/lib/market/dolarapi";
 import { fetchStockPerpCandles } from "@/lib/market/stock-perps";
-import { fetchYahooCandles } from "@/lib/market/yahoo";
+import { fetchYahooCandles, fetchYahooQuotes } from "@/lib/market/yahoo";
 import { evaluateEquityInvestment } from "@/lib/quant/equity-investment";
+import { getHistoricalEdgeForPair } from "@/lib/quant/historical-edge";
+import { computeTechnicalAnalysis } from "@/lib/quant";
 import { evaluateConfluenceSignal } from "@/lib/quant/signals";
 import {
   formatNewSignalTelegramHtml,
@@ -79,19 +81,21 @@ export async function scanMarketsForSignals(
     create: { id: "default" },
   });
 
-  let enabledTimeframes: Timeframe[] = ["15m", "1h", "4h", "1d"];
+  let enabledTimeframes: Timeframe[] = ["15m", "1h", "4h"];
   try {
     const parsed = JSON.parse(config.enabledTimeframes) as Timeframe[];
     if (Array.isArray(parsed) && parsed.length > 0) {
-      enabledTimeframes = parsed;
+      // Quality over quantity: never spam 1m/5m during automated scans
+      const cleanTfs = parsed.filter((t) => t !== "1m" && t !== "5m");
+      enabledTimeframes = cleanTfs.length > 0 ? cleanTfs : ["15m", "1h", "4h"];
     }
   } catch {
     // Use default
   }
 
   const timeframes = options.timeframes?.length ? options.timeframes : enabledTimeframes;
-  const minScore = options.minScoreOverride ?? config.minConfluenceScore;
-  const defaultRR = config.defaultRiskReward || 1.8;
+  const minScore = Math.max(84, options.minScoreOverride ?? config.minConfluenceScore);
+  const defaultRR = config.defaultRiskReward || 1.5;
   const persistSignals = options.persistSignals ?? true;
   const silent = options.silent ?? false;
 
@@ -141,6 +145,37 @@ export async function scanMarketsForSignals(
     activeSignals.map((s) => `${s.assetId}:${s.timeframe}`),
   );
 
+  // 3-hour per-(asset, timeframe) cooldown so the same symbol never spams repeated alerts
+  const cooldownCutoff = new Date(Date.now() - 3 * 60 * 60_000);
+  const recentSignals = await prisma.signal.findMany({
+    where: { createdAt: { gte: cooldownCutoff } },
+    select: { assetId: true, timeframe: true },
+  });
+  const recentCooldownSet = new Set(
+    recentSignals.map((s) => `${s.assetId}:${s.timeframe}`),
+  );
+
+  // Pre-fetch Yahoo reference prices for Stock Futures so 24/7 Perps never suffer crypto-ticker price collisions
+  const stockPerpTickers = Array.from(
+    new Set(
+      futuresAssets
+        .filter((a) => a.market === "STOCK_FUTURES")
+        .map((a) => (a.baseSymbol || a.symbol.replace(/-PERP$/, "")).toUpperCase()),
+    ),
+  );
+  const yahooRefQuotes: Record<string, { price?: number }> =
+    stockPerpTickers.length > 0
+      ? await fetchYahooQuotes(stockPerpTickers).catch(
+          (): Record<string, { price?: number }> => ({}),
+        )
+      : {};
+  const yahooRefPriceMap: Record<string, number> = {};
+  for (const [k, v] of Object.entries(yahooRefQuotes)) {
+    if (v && typeof v.price === "number" && v.price > 0) {
+      yahooRefPriceMap[k.toUpperCase()] = v.price;
+    }
+  }
+
   // Track active market leaders to forbid contradictory signals
   const activeBtcByTf = new Map<string, LeaderDirection>();
   let activeBtcAny: LeaderDirection = "NEUTRAL";
@@ -184,9 +219,10 @@ export async function scanMarketsForSignals(
       const ticker = (baseSymbol || symbol.replace(/-PERP$/, "")).toUpperCase();
       const key = `PERP:${ticker}:${tf}:${limit}`;
       if (!candleMemo.has(key)) {
+        const refPx = yahooRefPriceMap[ticker];
         candleMemo.set(
           key,
-          fetchStockPerpCandles(ticker, tf, limit).then((res) =>
+          fetchStockPerpCandles(ticker, tf, limit, refPx).then((res) =>
             res && res.candles.length >= 35
               ? res.candles
               : fetchYahooCandles(ticker, tf, limit),
@@ -365,7 +401,61 @@ export async function scanMarketsForSignals(
           if (!persistSignals || !effectiveTriggered) return;
 
           const assetTfKey = `${asset.id}:${tf}`;
-          if (activeAssetTfSet.has(assetTfKey)) return;
+          if (activeAssetTfSet.has(assetTfKey) || recentCooldownSet.has(assetTfKey)) return;
+
+          // Higher-Timeframe (HTF) Trend Alignment Gate:
+          // Never open 15m against 1h trend, or 1h against 4h trend!
+          const htfMap: Partial<Record<Timeframe, Timeframe>> = {
+            "5m": "15m",
+            "15m": "1h",
+            "1h": "4h",
+            "4h": "1d",
+          };
+          const higherTf = htfMap[tf];
+          if (higherTf) {
+            try {
+              const htfCandles = await getCandlesForAsset(market, asset.symbol, asset.baseSymbol, higherTf, 260);
+              if (htfCandles && htfCandles.length >= 60) {
+                const htfAnalysis = computeTechnicalAnalysis(htfCandles.slice(0, -1));
+                const htfBias = htfAnalysis.latest.trendBias;
+                if (htfBias !== "NEUTRAL" && htfBias !== best.direction) {
+                  return; // Blocked: fighting higher-timeframe institutional trend
+                }
+                if (htfBias === best.direction) {
+                  reasonsList.push(
+                    `Tendencia mayor (${higherTf}) confirmada ${htfBias === "BULLISH" ? "alcista" : "bajista"}`,
+                  );
+                }
+              }
+            } catch {
+              // Non-fatal
+            }
+          }
+
+          // Historical Backtest Edge Gate + Stats Enrichment:
+          // Checks real historical Win Rate & Return for THIS exact symbol + timeframe!
+          const histEdge = await getHistoricalEdgeForPair(
+            asset.symbol,
+            market,
+            asset.baseSymbol,
+            tf,
+            { defaultRiskReward: defaultRR },
+          );
+
+          if (histEdge && !histEdge.passesQualityGate) {
+            // Quality over quantity: reject combos where historical Win Rate / Return is losing!
+            return;
+          }
+          if ((!histEdge || histEdge.totalTrades < 4) && best.score < 88) {
+            // Without proven historical sample, require ultra-high sniper score (>= 88)
+            return;
+          }
+
+          if (histEdge && histEdge.totalTrades > 0) {
+            reasonsList.unshift(
+              `Histórico ${asset.symbol} (${histEdge.timeframe}): ${histEdge.winRate.toFixed(1)}% Win Rate · ${histEdge.totalReturnPct >= 0 ? "+" : ""}${histEdge.totalReturnPct.toFixed(1)}% retorno (${histEdge.totalTrades} ops · PF ${histEdge.profitFactor})`,
+            );
+          }
 
           const candleDate = new Date(best.candleTimestamp * 1000);
           const sameCandleExists = await prisma.signal.findFirst({
@@ -377,6 +467,20 @@ export async function scanMarketsForSignals(
             select: { id: true },
           });
           if (sameCandleExists) return;
+
+          const enrichedSnapshot = {
+            ...best.snapshot,
+            historicalEdge: histEdge
+              ? {
+                  winRate: histEdge.winRate,
+                  totalReturnPct: histEdge.totalReturnPct,
+                  profitFactor: histEdge.profitFactor,
+                  totalTrades: histEdge.totalTrades,
+                  periodDays: histEdge.periodDays,
+                  grade: histEdge.grade,
+                }
+              : null,
+          };
 
           const created = await prisma.signal.create({
             data: {
@@ -393,13 +497,14 @@ export async function scanMarketsForSignals(
               riskRewardRatio: best.riskRewardRatio,
               currency: "USDT",
               reasons: JSON.stringify(reasonsList),
-              indicatorsSnapshot: JSON.stringify(best.snapshot),
+              indicatorsSnapshot: JSON.stringify(enrichedSnapshot),
               candleTimestamp: candleDate,
               notifiedTelegram: false,
             },
           });
 
           activeAssetTfSet.add(assetTfKey);
+          recentCooldownSet.add(assetTfKey);
           if (asset.symbol === "BTCUSDT") {
             btcRegime = best.direction;
             activeBtcByTf.set(tf, best.direction);
@@ -422,6 +527,7 @@ export async function scanMarketsForSignals(
             takeProfit: created.takeProfit,
             currency: created.currency,
             reasons: reasonsList,
+            historicalEdge: enrichedSnapshot.historicalEdge,
             createdAt: created.createdAt.toISOString(),
           };
 

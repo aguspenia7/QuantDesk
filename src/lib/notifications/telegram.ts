@@ -87,11 +87,18 @@ export function formatNewSignalTelegramHtml(signal: SignalEventPayload): string 
 
   const risk = Math.abs(signal.entryPrice - signal.stopLoss);
   const reward = Math.abs(signal.takeProfit - signal.entryPrice);
-  const rr = risk > 0 ? (reward / risk).toFixed(2) : "2.00";
+  const rr = risk > 0 ? (reward / risk).toFixed(2) : "1.50";
+
+  const edge = signal.historicalEdge;
+  const edgeLine =
+    edge && edge.totalTrades > 0
+      ? `📈 Histórico ${escapeHtml(signal.symbol)} (${escapeHtml(signal.timeframe)}): <b>${edge.winRate.toFixed(1)}% Win Rate</b> · <b>${edge.totalReturnPct >= 0 ? "+" : ""}${edge.totalReturnPct.toFixed(1)}% retorno</b> (${edge.totalTrades} ops · PF ${edge.profitFactor} · Grado ${edge.grade})`
+      : null;
 
   return [
     `${emoji} <b>NUEVA SEÑAL: ${escapeHtml(signal.type)} — ${escapeHtml(signal.symbol)}</b>`,
     `📊 Mercado: <b>${escapeHtml(signal.market)}</b> | TF: <b>${escapeHtml(signal.timeframe)}</b> | Confluencia: <b>${signal.score}/100</b>`,
+    ...(edgeLine ? [edgeLine] : []),
     ``,
     `🎯 Entrada: <code>${escapeHtml(formatPrice(signal.entryPrice, cur))} ${cur}</code>`,
     `✅ Take Profit: <code>${escapeHtml(formatPrice(signal.takeProfit, cur))} ${cur}</code>`,

@@ -74,17 +74,25 @@ export async function getLiveMarketSnapshot(): Promise<MarketPricesResponse> {
     ),
   );
 
-  const [binanceRes, yahooRes, cclRes, stockPerpRes] = await Promise.allSettled([
+  const [binanceRes, yahooRes, cclRes] = await Promise.allSettled([
     fetchBinanceTickers(cryptoSymbols),
     fetchYahooQuotes(yahooSymbols),
     getCclRate(),
-    fetchStockPerpQuotes(stockPerpBases),
   ]);
 
   const binanceMap = binanceRes.status === "fulfilled" ? binanceRes.value : {};
   const yahooMap = yahooRes.status === "fulfilled" ? yahooRes.value : {};
   const ccl = cclRes.status === "fulfilled" ? cclRes.value : null;
-  const stockPerpMap = stockPerpRes.status === "fulfilled" ? stockPerpRes.value : {};
+
+  // Pass Yahoo reference prices into fetchStockPerpQuotes so ticker collisions (crypto token vs stock) are rejected!
+  const yahooRefPrices: Record<string, number> = {};
+  for (const [sym, q] of Object.entries(yahooMap)) {
+    if (q && typeof q.price === "number" && q.price > 0) {
+      yahooRefPrices[sym.toUpperCase()] = q.price;
+    }
+  }
+  const stockPerpMap: Awaited<ReturnType<typeof fetchStockPerpQuotes>> =
+    await fetchStockPerpQuotes(stockPerpBases, yahooRefPrices).catch(() => ({}));
 
   const sources: MarketPricesResponse["sources"] = {
     binance:

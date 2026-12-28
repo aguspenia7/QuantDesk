@@ -88,9 +88,9 @@ export function evaluateConfluenceSignal(
   options: ConfluenceOptions = {},
 ): ConfluenceEvaluation {
   const {
-    minScore = 82,
-    defaultRiskReward = 1.8,
-    minDirectionalMargin = 24,
+    minScore = 84,
+    defaultRiskReward = 1.5,
+    minDirectionalMargin = 28,
     minPillars = 4,
     useClosedCandle = true,
   } = options;
@@ -557,11 +557,11 @@ export function evaluateConfluenceSignal(
 
   // =========================================================
   // STRUCTURE-PROTECTED STOP LOSS & HIGH-PROBABILITY TAKE PROFIT
-  // Gives SL breathing room behind real swing/support (>= 1.75 ATR) to avoid wick stop-outs,
-  // and caps TP at nearby institutional liquidity / realistic RR (~1.5 - 1.8) for higher win rate.
+  // Gives SL generous breathing room behind real swing/support (>= 1.9 ATR) to stop wick stop-outs,
+  // and targets realistic R:R (1.5R default) capped before nearby liquidity for higher Win Rate.
   // =========================================================
-  const minRisk = Math.max(price * 0.0055, atr14 * 1.75);
-  const maxRisk = Math.max(minRisk * 1.4, atr14 * 3.1);
+  const minRisk = Math.max(price * 0.007, atr14 * 1.9);
+  const maxRisk = Math.max(minRisk * 1.45, atr14 * 3.3);
   let stopLoss: number;
   let takeProfit: number;
 
@@ -653,11 +653,19 @@ export function evaluateConfluenceSignal(
         ? "LONG"
         : "COMPRA";
 
+  const lowAdxChop =
+    adx14 !== null &&
+    adx14 < 16 &&
+    !smc.liquiditySweep &&
+    !smc.inBullishIfvg &&
+    !smc.inBearishIfvg;
+
   const triggered =
     topScore >= minScore &&
     scoreMargin >= minDirectionalMargin &&
     matchedPillars >= minPillars &&
     !isOverextended &&
+    !lowAdxChop &&
     reasons.length >= 3;
 
   const best: EvaluatedSignalCandidate = {

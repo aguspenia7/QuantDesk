@@ -8,7 +8,7 @@ import { convertCandlesToCedearArs } from "./cedears";
 import { findDefaultAsset } from "./default-assets";
 import { getCclRate } from "./dolarapi";
 import { fetchStockPerpCandles } from "./stock-perps";
-import { fetchYahooCandles } from "./yahoo";
+import { fetchYahooCandles, fetchYahooQuotes } from "./yahoo";
 
 interface CachedAssetMeta {
   id: string;
@@ -80,9 +80,43 @@ export async function getMarketCandlesWithAnalysis(
         assetMetaCache.set(cleanSymbol, dbAsset);
       }
     } catch {
-      const fallback = findDefaultAsset(cleanSymbol);
-      if (fallback) dbAsset = fallback;
+      // Fall through to default/dynamic resolver
     }
+  }
+
+  // Always check DEFAULT_ASSETS if not found in DB (fixes newly added assets like RKLB-PERP / SPCX)
+  if (!dbAsset) {
+    const def = findDefaultAsset(cleanSymbol);
+    if (def) {
+      dbAsset = def;
+      assetMetaCache.set(cleanSymbol, dbAsset);
+    }
+  }
+
+  // Final dynamic fallback so any valid stock/perp/crypto ticker (from News/Whales/URL) opens smoothly
+  if (!dbAsset && /^[A-Z0-9.\-]{1,18}$/.test(cleanSymbol)) {
+    const inferredMarket: MarketType = cleanSymbol.endsWith("-PERP")
+      ? "STOCK_FUTURES"
+      : cleanSymbol.endsWith(".CEDEAR")
+        ? "CEDEAR"
+        : cleanSymbol.endsWith("USDT")
+          ? "CRYPTO"
+          : "USA";
+    const inferredBase = cleanSymbol.replace(/(-PERP|\.CEDEAR|USDT)$/i, "") || cleanSymbol;
+    dbAsset = {
+      id: `dynamic-${cleanSymbol.toLowerCase()}`,
+      symbol: cleanSymbol,
+      displayName: cleanSymbol,
+      market: inferredMarket,
+      baseSymbol: inferredBase,
+      cedearRatio: null,
+      currency:
+        inferredMarket === "CRYPTO" || inferredMarket === "STOCK_FUTURES"
+          ? "USDT"
+          : inferredMarket === "CEDEAR"
+            ? "ARS"
+            : "USD",
+    };
   }
 
   if (!dbAsset) {
@@ -102,8 +136,12 @@ export async function getMarketCandlesWithAnalysis(
     dataSourceLabel = "Binance 24/7";
   } else if (market === "STOCK_FUTURES") {
     const underlyingTicker = dbAsset.baseSymbol || dbAsset.symbol.replace(/-PERP$/, "");
-    // Use real 24/7 Stock Perpetual candles (Bybit Linear / Hyperliquid xyz / Bybit xStocks) first!
-    const perpRes = await fetchStockPerpCandles(underlyingTicker, timeframe, 500);
+    // Validate 24/7 Perp price against Yahoo reference close to prevent crypto-ticker collisions!
+    const refMap: Record<string, { price?: number }> = await fetchYahooQuotes([
+      underlyingTicker,
+    ]).catch((): Record<string, { price?: number }> => ({}));
+    const refPx = refMap[underlyingTicker.toUpperCase()]?.price;
+    const perpRes = await fetchStockPerpCandles(underlyingTicker, timeframe, 500, refPx);
     if (perpRes && perpRes.candles.length >= 25) {
       candles = perpRes.candles;
       dataSourceLabel =

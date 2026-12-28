@@ -36,17 +36,21 @@ async function main() {
         browserNotifEnabled: true,
         soundEnabled: true,
         scannerEnabled: true,
-        scannerIntervalSec: 120,
+        scannerIntervalSec: 180,
         trackerIntervalSec: 30,
-        minConfluenceScore: 82,
-        defaultRiskReward: 1.8,
-        enabledTimeframes: JSON.stringify(["15m", "1h", "4h", "1d"]),
+        minConfluenceScore: 84,
+        defaultRiskReward: 1.5,
+        enabledTimeframes: JSON.stringify(["15m", "1h", "4h"]),
       },
     });
-  } else if (existingCfg.minConfluenceScore < 80) {
+  } else if (existingCfg.minConfluenceScore < 84) {
     await prisma.appConfig.update({
       where: { id: "default" },
-      data: { minConfluenceScore: 82 },
+      data: {
+        minConfluenceScore: 84,
+        defaultRiskReward: 1.5,
+        enabledTimeframes: JSON.stringify(["15m", "1h", "4h"]),
+      },
     });
   }
 

@@ -48,13 +48,8 @@ const TF_MS_MAP: Record<Timeframe, number> = {
   "1d": 24 * 60 * 60_000,
 };
 
-// Map alternative index/equity tickers on Hyperliquid xyz DEX to our canonical base tickers
-const HYPERLIQUID_ALIAS_TO_BASE: Record<string, string> = {
-  XYZ100: "QQQ",
-  NDX: "QQQ",
-  SP500: "SPY",
-  SPX: "SPY",
-};
+// Only map true 1:1 stock aliases (NEVER map index contracts like XYZ100/SP500 to ETFs like QQQ/SPY!)
+const HYPERLIQUID_ALIAS_TO_BASE: Record<string, string> = {};
 
 interface BybitTickerRow {
   symbol?: string;
@@ -267,6 +262,7 @@ async function getOrBuildVenueSnapshot(requestedBases: string[]): Promise<VenueS
 
 export async function fetchStockPerpQuotes(
   baseSymbols: string[],
+  referenceYahooPrices?: Record<string, number>,
 ): Promise<Record<string, StockPerpQuote>> {
   const normalized = Array.from(
     new Set(baseSymbols.map((s) => s.trim().toUpperCase()).filter(Boolean)),
@@ -276,9 +272,20 @@ export async function fetchStockPerpQuotes(
   const snap = await getOrBuildVenueSnapshot(normalized);
   const result: Record<string, StockPerpQuote> = {};
   for (const base of normalized) {
-    if (snap.byBase[base]) {
-      result[base] = snap.byBase[base];
+    const q = snap.byBase[base];
+    if (!q) continue;
+
+    // Critical sanity check: reject crypto ticker collisions (e.g. APPUSDT crypto $0.004 vs AppLovin $500)
+    // or index-vs-ETF mismatches (> 18% deviation from Yahoo reference price)
+    const refPx = referenceYahooPrices?.[base];
+    if (typeof refPx === "number" && refPx > 0) {
+      const deviation = Math.abs(q.price - refPx) / refPx;
+      if (deviation > 0.18) {
+        continue;
+      }
     }
+
+    result[base] = q;
   }
   return result;
 }
@@ -425,12 +432,19 @@ export async function fetchStockPerpCandles(
   baseSymbol: string,
   timeframe: Timeframe,
   limit = 500,
+  referencePrice?: number,
 ): Promise<{ candles: Candle[]; venue: StockPerpVenue; venueSymbol: string } | null> {
   const cleanBase = baseSymbol.trim().toUpperCase().replace(/-PERP$/i, "");
   const cacheKey = `perp-kline:${cleanBase}:${timeframe}:${limit}`;
   const snap = await getOrBuildVenueSnapshot([cleanBase]);
   const quote = snap.byBase[cleanBase];
   if (!quote) return null;
+
+  // Reject price mismatches / crypto ticker collisions
+  if (typeof referencePrice === "number" && referencePrice > 0) {
+    const dev = Math.abs(quote.price - referencePrice) / referencePrice;
+    if (dev > 0.18) return null;
+  }
 
   const cached = candleCache.get(cacheKey);
   if (cached && cached.length > 0) {

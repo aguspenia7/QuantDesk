@@ -44,6 +44,16 @@ interface EmittedSignalDTO {
   riskRewardRatio: number;
   currency: "USDT" | "USD" | "ARS";
   reasons: string[];
+  indicatorsSnapshot?: {
+    historicalEdge?: {
+      winRate: number;
+      totalReturnPct: number;
+      profitFactor: number;
+      totalTrades: number;
+      periodDays: number;
+      grade: string;
+    } | null;
+  };
   createdAt: string;
 }
 
@@ -502,6 +512,32 @@ export function SignalsScannerClient() {
                             </span>
                           </div>
                         </div>
+
+                        {/* Historical Win Rate & Return Badge for THIS exact asset + timeframe */}
+                        {sig.indicatorsSnapshot?.historicalEdge &&
+                          sig.indicatorsSnapshot.historicalEdge.totalTrades > 0 && (
+                            <div className="mt-2 flex items-center justify-between rounded-lg border border-emerald-500/25 bg-emerald-500/[0.07] px-2.5 py-1.5 font-mono text-[10px]">
+                              <span className="font-sans font-semibold text-emerald-300">
+                                Histórico {sig.timeframe} ({sig.indicatorsSnapshot.historicalEdge.totalTrades} ops)
+                              </span>
+                              <span className="font-bold tabular-nums text-main">
+                                <b className="text-emerald-400">
+                                  {sig.indicatorsSnapshot.historicalEdge.winRate.toFixed(1)}% WR
+                                </b>{" "}
+                                ·{" "}
+                                <b
+                                  className={
+                                    sig.indicatorsSnapshot.historicalEdge.totalReturnPct >= 0
+                                      ? "text-amber-300"
+                                      : "text-rose-400"
+                                  }
+                                >
+                                  {sig.indicatorsSnapshot.historicalEdge.totalReturnPct >= 0 ? "+" : ""}
+                                  {sig.indicatorsSnapshot.historicalEdge.totalReturnPct.toFixed(1)}%
+                                </b>
+                              </span>
+                            </div>
+                          )}
 
                         <div className="mt-2.5 grid grid-cols-3 gap-2 rounded-lg bg-zinc-950/60 p-2.5 font-mono text-[11px] tabular-nums">
                           <div>
