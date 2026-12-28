@@ -5,7 +5,7 @@ import { Candle, MarketType, Timeframe } from "@/lib/types";
 import { fetchBinanceCandles } from "./binance";
 import { TtlCache } from "./cache";
 import { convertCandlesToCedearArs } from "./cedears";
-import { findDefaultAsset } from "./default-assets";
+import { findDefaultAsset, resolveCanonicalSymbol } from "./default-assets";
 import { getCclRate } from "./dolarapi";
 import { fetchStockPerpCandles } from "./stock-perps";
 import { fetchYahooCandles, fetchYahooQuotes } from "./yahoo";
@@ -47,7 +47,7 @@ export async function getMarketCandlesWithAnalysis(
   timeframe: Timeframe,
   requestedMode: "usd" | "ars" = "usd",
 ): Promise<MarketCandlesPayload> {
-  const cleanSymbol = symbol.trim().toUpperCase();
+  const cleanSymbol = resolveCanonicalSymbol(symbol);
 
   let dbAsset: CachedAssetMeta | undefined = assetMetaCache.get(cleanSymbol);
 

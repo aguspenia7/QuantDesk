@@ -25,6 +25,7 @@ import {
 } from "lucide-react";
 import { RiskCalculatorCard } from "@/components/trades/RiskCalculatorCard";
 import { formatPrice, formatTimeAgo } from "@/lib/format";
+import { resolveCanonicalSymbol } from "@/lib/market/default-assets";
 
 interface LiveAccountSummary {
   accountType: string;
@@ -655,7 +656,7 @@ export function MyTradesClient() {
 
                     <div className="flex items-center gap-2">
                       <Link
-                        href={`/markets?symbol=${encodeURIComponent(pos.symbol)}${
+                        href={`/markets?symbol=${encodeURIComponent(resolveCanonicalSymbol(pos.symbol))}${
                           pos.followedSignal
                             ? `&timeframe=${encodeURIComponent(pos.followedSignal.timeframe)}`
                             : ""
@@ -795,7 +796,7 @@ export function MyTradesClient() {
                         <td className="px-3 py-3">
                           <div className="flex items-center gap-1.5">
                             <Link
-                              href={`/markets?symbol=${encodeURIComponent(ord.symbol)}`}
+                              href={`/markets?symbol=${encodeURIComponent(resolveCanonicalSymbol(ord.symbol))}`}
                               className="font-mono font-bold text-main hover:text-amber-400"
                             >
                               {ord.symbol}
@@ -1070,7 +1071,7 @@ export function MyTradesClient() {
                 <div className="min-w-0">
                   <div className="flex items-center gap-2">
                     <Link
-                      href={`/markets?symbol=${encodeURIComponent(pa.symbol)}`}
+                      href={`/markets?symbol=${encodeURIComponent(resolveCanonicalSymbol(pa.symbol))}`}
                       className="font-mono font-bold text-main hover:text-amber-400"
                     >
                       {pa.symbol}

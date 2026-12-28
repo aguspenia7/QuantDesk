@@ -31,6 +31,7 @@ import { useMarketData } from "@/components/providers/MarketDataProvider";
 import { useNotifications } from "@/components/providers/NotificationProvider";
 import { formatPercent, formatPrice, formatTimeAgo } from "@/lib/format";
 import { MarketCandlesPayload } from "@/lib/market/candles";
+import { resolveCanonicalSymbol } from "@/lib/market/default-assets";
 import { MarketType, Timeframe } from "@/lib/types";
 import {
   ActiveSignalOverlay,
@@ -80,7 +81,8 @@ export function MarketsTerminal() {
   const { assets, ccl, refreshPrices, flashMap } = useMarketData();
   const { lastEventSeq } = useNotifications();
 
-  const initialSymbol = searchParams.get("symbol")?.toUpperCase() || "BTCUSDT";
+  const rawInitial = searchParams.get("symbol")?.toUpperCase() || "BTCUSDT";
+  const initialSymbol = resolveCanonicalSymbol(rawInitial);
   const initialTf = parseTimeframeParam(searchParams.get("timeframe")) ?? "1h";
 
   const [selectedSymbol, setSelectedSymbol] = useState<string>(initialSymbol);
@@ -142,7 +144,8 @@ export function MarketsTerminal() {
   const [chartError, setChartError] = useState<string | null>(null);
 
   useEffect(() => {
-    const paramSym = searchParams.get("symbol")?.toUpperCase();
+    const rawParamSym = searchParams.get("symbol")?.toUpperCase();
+    const paramSym = rawParamSym ? resolveCanonicalSymbol(rawParamSym, assets) : null;
     const paramTf = parseTimeframeParam(searchParams.get("timeframe"));
     if (paramSym && paramSym !== selectedSymbol) {
       setSelectedSymbol(paramSym);
@@ -151,12 +154,17 @@ export function MarketsTerminal() {
     if (paramTf && paramTf !== timeframe) {
       setTimeframe(paramTf);
     }
-  }, [searchParams, selectedSymbol, timeframe]);
+  }, [searchParams, assets, selectedSymbol, timeframe]);
 
-  const activeAsset = useMemo(
-    () => assets.find((a) => a.symbol === selectedSymbol) ?? assets[0] ?? null,
-    [assets, selectedSymbol],
-  );
+  const activeAsset = useMemo(() => {
+    const canonical = resolveCanonicalSymbol(selectedSymbol, assets);
+    return (
+      assets.find((a) => a.symbol.toUpperCase() === canonical) ??
+      assets.find((a) => a.symbol.toUpperCase() === selectedSymbol.toUpperCase()) ??
+      assets[0] ??
+      null
+    );
+  }, [assets, selectedSymbol]);
 
   // Sibling instruments sharing the same underlying equity (Real Stock <-> Equity Perpetual <-> CEDEAR)
   const siblingInstruments = useMemo(() => {

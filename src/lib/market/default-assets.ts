@@ -184,3 +184,66 @@ export function findDefaultAsset(symbol: string): DefaultAssetDef | undefined {
   const clean = symbol.trim().toUpperCase();
   return DEFAULT_ASSETS.find((a) => a.symbol === clean);
 }
+
+/**
+ * Resolves exchange-specific aliases (e.g. Bybit `IRENUSDT`, `IRENXUSDT`, `RKLBUSDT`,
+ * `NVDAXUSDT`, or Hyperliquid `xyz:IREN`) back to our canonical QuantDesk symbol
+ * (`IREN-PERP`, `RKLB-PERP`, `NVDA-PERP`, `BTCUSDT`, etc.).
+ */
+export function resolveCanonicalSymbol(
+  rawSymbol: string,
+  extraAssets?: Array<{ symbol: string; market?: string; baseSymbol?: string | null }>,
+): string {
+  const clean = rawSymbol.trim().toUpperCase();
+  if (!clean) return "BTCUSDT";
+
+  const pool =
+    extraAssets && extraAssets.length > 0
+      ? [...extraAssets, ...DEFAULT_ASSETS]
+      : DEFAULT_ASSETS;
+
+  // 1. Exact symbol match (e.g. BTCUSDT, IREN-PERP, IREN, AAPL.CEDEAR)
+  if (pool.some((a) => a.symbol.toUpperCase() === clean)) {
+    return clean;
+  }
+
+  // 2. Hyperliquid prefix (e.g. "XYZ:IREN" -> "IREN-PERP")
+  if (clean.includes(":")) {
+    const afterColon = clean.split(":").pop() || "";
+    const perpMatch = pool.find(
+      (a) =>
+        a.market === "STOCK_FUTURES" &&
+        (a.symbol.toUpperCase() === `${afterColon}-PERP` ||
+          a.baseSymbol?.toUpperCase() === afterColon),
+    );
+    if (perpMatch) return perpMatch.symbol.toUpperCase();
+  }
+
+  // 3. Bybit Stock Perpetual / xStock aliases: `<BASE>XUSDT` or `<BASE>USDT` -> `<BASE>-PERP`
+  const candidateBases: string[] = [];
+  if (clean.endsWith("XUSDT") && clean.length > 5) {
+    candidateBases.push(clean.slice(0, -5));
+  }
+  if (clean.endsWith("USDT") && clean.length > 4) {
+    candidateBases.push(clean.slice(0, -4));
+  }
+  if (clean.endsWith("PERP") && !clean.endsWith("-PERP") && clean.length > 4) {
+    candidateBases.push(clean.slice(0, -4));
+  }
+
+  for (const base of candidateBases) {
+    const perpMatch = pool.find(
+      (a) =>
+        a.market === "STOCK_FUTURES" &&
+        (a.symbol.toUpperCase() === `${base}-PERP` || a.baseSymbol?.toUpperCase() === base),
+    );
+    if (perpMatch) return perpMatch.symbol.toUpperCase();
+
+    const stockMatch = pool.find(
+      (a) => a.market === "USA" && a.symbol.toUpperCase() === base,
+    );
+    if (stockMatch) return `${base}-PERP`;
+  }
+
+  return clean;
+}
